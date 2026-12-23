@@ -1,0 +1,29 @@
+# Local builds, signing material and editor settings
+.work/
+output/
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.key
+*.pem
+*.apk
+*.aab
+*.idsig
+local.properties
+signing.properties
+keystore.properties
+.env
+.env.*
+.idea/
+.gradle/
+.kotlin/
+build/
+node_modules/
+*.log
+*.iml
+
+# Offline prototype for version 0.1
+/app/
+/build.ps1
+/tests/preview.cjs

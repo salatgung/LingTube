@@ -1,0 +1,204 @@
+package vn.lingtube.preview;
+
+import android.os.Handler;
+import android.os.Looper;
+import androidx.media3.common.*;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import org.json.*;
+import java.io.IOException;
+import java.util.List;
+import java.util.concurrent.*;
+
+/** Owned by PlaybackService. All mutations and player callbacks run on its main thread. */
+final class AudioEngine {
+    private final PlaybackService service;
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private final ExecutorService executor=Executors.newFixedThreadPool(2);
+    private Future<?> task;
+    private ExoPlayer player;
+    private AudioSource.Result result;
+    final PlaybackQueue queue=new PlaybackQueue();
+    String id="",token="",phase="idle",title="",author="",quality="best";
+    boolean paused,fromVideo;
+    int direction=1,sequence;
+    private int generation,index,retries;
+    private long position;
+    private final Runnable timeout=()->retry(true);
+
+    AudioEngine(PlaybackService owner){service=owner;}
+    private void release(){
+        generation++;
+        main.removeCallbacksAndMessages(null);
+        if(task!=null)task.cancel(true);
+        task=null;
+        ExoPlayer old=player;player=null;
+        if(old!=null)old.release();
+    }
+    void close(){release();executor.shutdownNow();}
+    long position(){return player==null?position:Math.max(0,player.getCurrentPosition());}
+    long duration(){return player==null?0:Math.max(0,player.getDuration());}
+    boolean playing(){return player!=null&&player.isPlaying();}
+    boolean stopped(){return phase.equals("ended")||phase.equals("failed");}
+    static boolean validId(String id){return id.matches("[A-Za-z0-9_-]{11}");}
+    private static void readIds(JSONArray source,List<String> dest,int limit){
+        dest.clear();
+        if(source==null)return;
+        for(int i=0;i<source.length()&&i<limit;i++){
+            String item=source.optString(i);
+            if(validId(item))dest.add(item);
+        }
+    }
+    void updateQueue(JSONObject request){
+        readIds(request.optJSONArray("ids"),queue.ids,5000);
+        readIds(request.optJSONArray("historyIds"),queue.history,300);
+        readIds(request.optJSONArray("forwardIds"),queue.forward,300);
+        queue.shuffled=request.optBoolean("shuffle");
+    }
+    void start(JSONObject request){
+        token=request.optString("token");
+        quality=request.optString("quality","best");
+        fromVideo=request.optBoolean("fromVideo");
+        updateQueue(request);
+        direction=request.optInt("direction",1);
+        begin(request.optString("id"),request.optString("title"),request.optString("author"),
+            clamp(request.optLong("ms")),request.optBoolean("paused"));
+    }
+    private void begin(String key,String label,String artist,long ms,boolean pause){
+        release();
+        sequence++;id=key;title=label;author=artist;
+        paused=pause;position=ms;index=0;retries=0;result=null;
+        phase="loading";service.changed();
+        resolve();
+    }
+    private void resolve(){
+        int current=++generation;
+        final String key=id,mode=quality;
+        main.postDelayed(timeout,15000);
+        task=executor.submit(()->{
+            try{
+                final AudioSource.Result found=AudioSource.resolve(key,mode);
+                main.post(()->{
+                    if(current!=generation)return;
+                    task=null;result=found;
+                    if(found.choices.isEmpty()){retry(false);return;}
+                    if(!found.title.isEmpty())title=found.title;
+                    if(!found.author.isEmpty())author=found.author;
+                    prepare();
+                });
+            }catch(Exception|LinkageError failure){
+                main.post(()->{if(current==generation)retry(failure instanceof IOException);});
+            }
+        });
+    }
+    private void retry(boolean network){
+        if(player!=null)position=position();
+        release();
+        if(network&&retries<3){
+            long delay=new long[]{1500,4000,9000}[retries++];
+            phase="loading";index=0;
+            main.postDelayed(this::resolve,delay);
+        }else{phase="failed";paused=true;}
+        service.changed();
+    }
+    private void prepare(){
+        ExoPlayer old=player;player=null;
+        if(old!=null)old.release();
+        final AudioChoice choice=result.choices.get(index);
+        try{
+            DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory()
+                .setConnectTimeoutMs(4500).setReadTimeoutMs(5500).setUserAgent("LingTube/0.7");
+            ExoPlayer p=new ExoPlayer.Builder(service)
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(http)).build();
+            player=p;
+            // Android/ExoPlayer manage transient focus loss, ducking and noisy outputs.
+            p.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),true);
+            p.setHandleAudioBecomingNoisy(true);
+            p.setWakeMode(C.WAKE_MODE_NETWORK);
+            p.addListener(new Player.Listener(){
+                @Override public void onPlayerError(PlaybackException ex){
+                    if(player!=p)return;
+                    position=position();
+                    main.post(()->{
+                        if(player!=p)return;
+                        int next=index+1;
+                        while(next<result.choices.size()&&result.choices.get(next).codec.equals(choice.codec))next++;
+                        if(index==0&&next<result.choices.size()&&result.choices.get(next).trackRank==choice.trackRank){
+                            index=next;phase="loading";prepare();
+                        }else retry(ex.getCause() instanceof IOException ||
+                            (ex.errorCode>=2000&&ex.errorCode<3000));
+                    });
+                }
+                @Override public void onPlaybackStateChanged(int state){
+                    if(player!=p||p.getPlayerError()!=null)return;
+                    if(state==Player.STATE_READY){
+                        phase="ready";main.removeCallbacks(timeout);
+                    }else if(state==Player.STATE_BUFFERING){
+                        phase="loading";main.removeCallbacks(timeout);main.postDelayed(timeout,20000);
+                    }else if(state==Player.STATE_ENDED){
+                        main.removeCallbacks(timeout);
+                        main.post(()->{
+                            if(player!=p||p.getPlaybackState()!=Player.STATE_ENDED)return;
+                            if(!paused&&queue.hasNext(id)){step(1);return;}
+                            phase="ended";paused=true;position=0;release();service.changed();
+                        });
+                        return;
+                    }
+                    service.changed();
+                }
+                @Override public void onPlayWhenReadyChanged(boolean value,int reason){
+                    if(player==p&&p.getPlayerError()==null){paused=!value;service.changed();}
+                }
+                @Override public void onIsPlayingChanged(boolean playing){
+                    if(player==p)service.changed();
+                }
+            });
+            p.setMediaItem(MediaItem.fromUri(choice.url),position);
+            p.setPlayWhenReady(!paused);p.prepare();
+            service.changed();
+        }catch(RuntimeException|LinkageError failure){retry(false);}
+    }
+    void pause(){
+        paused=true;
+        if(player!=null)player.pause();
+        service.changed();
+    }
+    void resume(){
+        if(stopped()){begin(id,title,author,position,false);return;}
+        paused=false;
+        if(player!=null)player.play();
+        service.changed();
+    }
+    private static long clamp(long ms){return Math.max(0,Math.min(604800000L,ms));}
+    void seek(long ms){
+        position=clamp(ms);
+        if(player!=null)player.seekTo(position);
+        service.changed();
+    }
+    void step(int delta){
+        String next=queue.step(id,delta);
+        if(next==null){if(delta<0)seek(0);return;}
+        direction=delta;
+        begin(next,"","",0,false);
+    }
+    JSONObject snapshot(boolean includeTrail) throws JSONException{
+        JSONObject s=new JSONObject().put("nativeSession",true).put("token",token).put("id",id)
+            .put("phase",phase).put("paused",paused).put("ms",position()).put("duration",duration())
+            .put("title",title).put("author",author).put("quality",quality).put("sequence",sequence)
+            .put("direction",direction).put("fromVideo",fromVideo);
+        if(includeTrail)s.put("historyIds",new JSONArray(queue.history)).put("forwardIds",new JSONArray(queue.forward));
+        if(player!=null&&result!=null){
+            AudioChoice a=result.choices.get(index);
+            Format f=player.getAudioFormat();
+            String codec=a.codec;
+            if(f!=null&&f.sampleMimeType!=null){
+                if(f.sampleMimeType.equals("audio/opus"))codec="Opus";
+                if(f.sampleMimeType.equals("audio/mp4a-latm"))codec="AAC";
+            }
+            s.put("codec",codec).put("rate",f!=null&&f.averageBitrate>0?Math.round(f.averageBitrate/1000f):a.kbps);
+        }
+        return s;
+    }
+}

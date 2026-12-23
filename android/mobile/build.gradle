@@ -1,0 +1,59 @@
+plugins { id 'com.android.application' version '9.2.0' }
+android {
+    namespace = 'vn.lingtube.preview'
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
+    defaultConfig {
+        applicationId = 'vn.lingtube.preview'
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 10
+        versionName = '0.7'
+    }
+    splits {
+        abi {
+            enable true
+            reset()
+            include 'arm64-v8a', 'armeabi-v7a'
+            universalApk false
+        }
+    }
+    signingConfigs {
+        debug {
+            def localKey = file('../../.work/preview.jks')
+            def settingsFile = file('../../.work/signing.properties')
+            if (localKey.isFile() && settingsFile.isFile()) {
+                def signing = new Properties()
+                settingsFile.withInputStream { signing.load(it) }
+                storeFile = localKey
+                keyAlias = signing.getProperty('keyAlias')
+                storePassword = signing.getProperty('storePassword')
+                keyPassword = signing.getProperty('keyPassword')
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            debuggable false
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'preview.pro'
+        }
+    }
+    compileOptions {
+        coreLibraryDesugaringEnabled true
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    androidResources { noCompress += ['ja'] }
+    packaging { jniLibs { useLegacyPackaging = true } }
+}
+dependencies {
+    implementation 'org.mozilla.geckoview:geckoview:162.0.20261218144139'
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'
+    implementation 'androidx.media3:media3-exoplayer:1.11.1'
+    implementation 'com.github.teamnewpipe:NewPipeExtractor:v0.27.2'
+}

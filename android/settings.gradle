@@ -1,0 +1,17 @@
+pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven {
+            url = uri("https://jitpack.io")
+            content { includeGroupByRegex "com[.]github[.](teamnewpipe|TeamNewPipe).*" }
+        }
+        maven {
+            url = uri("https://maven.mozilla.org/maven2/")
+            content { includeGroupByRegex "org[.]mozilla.*" }
+        }
+    }
+}
+rootProject.name = 'LingTube'
+include ':mobile'
