@@ -1,32 +1,54 @@
 # LingTube
 
-LingTube là ứng dụng nghe nhạc và xem video YouTube cho Android 8 trở lên. Giao diện tiếng Việt có hai chế độ sáng và tối, tự điều chỉnh bố cục khi dùng màn hình ngang hoặc chia đôi cửa sổ.
+LingTube lets you watch YouTube videos and listen to music on Android 8.0 or later. Switch to another app or lock your screen to keep listening, then return to the video where you left off.
 
-## Bản thử nghiệm 0.7
+**[Download the latest release](https://github.com/salatgung/LingTube/releases/latest)** · [Donate via PayPal](https://paypal.me/LinhNguyen889557)
 
-- Tìm bài hát, ghim danh sách phát, lưu bài yêu thích và trộn hàng chờ.
-- Nghe nhạc khi chuyển ứng dụng hoặc khóa màn hình. Điều khiển bằng thông báo, màn hình khóa và nút tai nghe tùy thiết bị.
-- Chuyển giữa video và chế độ chỉ nghe, ghi nhớ vị trí đang phát và thử kết nối lại khi mạng gián đoạn.
+## Getting started
 
-Ứng dụng cần kết nối mạng. Dịch vụ phát nền dùng Media3 ExoPlayer và MediaSession của Android. Một số nội dung cần đăng nhập hoặc chỉ phát được trong trình duyệt có thể không hỗ trợ nghe nền.
+Open **Assets** on the release page and download the APK that matches your Android device.
 
-## Dựng từ mã nguồn
+| APK | Android architecture |
+| --- | --- |
+| ARM64 | 64-bit ARM (`arm64-v8a`) |
+| ARM32 | 32-bit ARM (`armeabi-v7a`) |
 
-Mở thư mục [android](android) trong Android Studio. Dự án sử dụng Android SDK 37.2, Gradle 9.4.1 và JDK 25 cho Gradle. Mã Java được biên dịch ở mức Java 17. Khi đã đồng bộ các thư viện, chọn **Build → Assemble Project**. Nếu đã cài Gradle phù hợp, có thể chạy từ thư mục gốc bằng lệnh sau.
+If you already use LingTube, choose the same architecture and install the update over your existing version to keep your playlists and settings.
+
+## Features in version 0.7
+
+- Search for songs, pin playlists, save favorites, and shuffle your queue.
+- Control playback from the lock screen, notifications, or supported headsets.
+- Switch between video and audio, resume playback from your last position, and reconnect automatically after brief network interruptions.
+- Use light or dark mode in portrait, landscape, or split screen. The app interface is in Vietnamese.
+
+LingTube requires an internet connection. Background playback uses Media3 ExoPlayer and Android MediaSession. Some videos that require sign-in or only play in a browser may not support background audio.
+
+## Support LingTube
+
+If you enjoy LingTube, you can [donate via PayPal](https://paypal.me/LinhNguyen889557) to help me maintain the app and test future updates. Thank you for supporting the project!
+
+## Build from source
+
+Open the [android](android) directory in Android Studio. The project uses Android SDK 37.2, Gradle 9.4.1, and JDK 25 to run Gradle. It targets Java 17.
+
+After Gradle syncs the dependencies, choose **Build → Assemble Project**. If you have Gradle 9.4.1 installed, you can also run these commands from the repository root.
 
 ```sh
 cd android
 gradle :mobile:assembleDebug
 ```
 
-Hai tệp APK cho arm64-v8a và armeabi-v7a được tạo trong `mobile/build/outputs/apk/debug/` bên trong thư mục Android. Bản tự dựng dùng khóa debug của máy và có thể không cài đè được lên bản ký bằng khóa khác.
+Gradle writes both APKs to `android/mobile/build/outputs/apk/debug/`. A local build uses your machine’s debug key by default. Android requires matching signatures to update an existing installation.
 
-## Tài liệu và kiểm thử
+## Documentation and tests
 
-- [Hướng dẫn sử dụng, kiểm thử và giới hạn](android/README.md)
-- [Mã nguồn ứng dụng](android/mobile/src/main)
-- [Kiểm thử Java và giao diện](tests)
+- [User guide, testing, and known limitations (Vietnamese)](android/README.md)
+- [Android source code](android/mobile/src/main)
+- [Java and UI tests](tests)
 
-## Thành phần bên thứ ba
+## Acknowledgments
 
-LingTube sử dụng [GeckoView](https://mozilla.github.io/geckoview/), [AndroidX Media3](https://github.com/androidx/media) và [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor/tree/v0.27.2). Mỗi thành phần được phân phối theo giấy phép riêng của dự án tương ứng. LingTube là dự án độc lập, không trực thuộc YouTube, Google hay Team NewPipe.
+LingTube uses [GeckoView](https://mozilla.github.io/geckoview/), [AndroidX Media3](https://github.com/androidx/media), and [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor/tree/v0.27.2). Each dependency is subject to its own license.
+
+LingTube is an independent project and is not affiliated with YouTube, Google, or Team NewPipe.
