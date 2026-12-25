@@ -26,6 +26,7 @@ public final class PlaybackService extends Service {
     private Bitmap art;
     private String artId="",lastNotice="";
     private Future<?> coverTask;
+    private int artGeneration;
     private boolean closed,foreground;
     private final Runnable retire=()->finishPlayback(false);
     private final Runnable checkpoint=new Runnable(){
@@ -90,7 +91,7 @@ public final class PlaybackService extends Service {
             }
             AudioEngine a=live.engine;
             if(op.equals("stop")){live.finishPlayback(true);return "{}";}
-            if(op.equals("queue")){a.updateQueue(r);live.updateControls();}
+            if(op.equals("queue")){a.updateQueue(r);a.queueChanged();live.updateControls();}
             if(op.equals("pause"))a.pause();
             if(op.equals("resume"))a.resume();
             if(op.equals("seek")&&a.id.equals(r.optString("id")))a.seek(r.optLong("ms"));
@@ -157,6 +158,7 @@ public final class PlaybackService extends Service {
         return START_NOT_STICKY;
     }
     private void fetchArt(String id){
+        final int serial=++artGeneration;
         art=null;artId=id;
         if(coverTask!=null)coverTask.cancel(true);
         coverTask=artwork.submit(()->{
@@ -166,7 +168,7 @@ public final class PlaybackService extends Service {
                 try(InputStream stream=conn.getInputStream()){
                     Bitmap bitmap=BitmapFactory.decodeStream(stream);
                     main.post(()->{
-                        if(!closed&&id.equals(artId)&&bitmap!=null){art=bitmap;changed();}
+                        if(serial==artGeneration&&!closed&&id.equals(artId)&&bitmap!=null){art=bitmap;changed();}
                     });
                 }finally{conn.disconnect();}
             }catch(Exception ignored){}
@@ -217,6 +219,15 @@ public final class PlaybackService extends Service {
         remember();
         main.removeCallbacks(retire);
         if(engine.paused)main.postDelayed(retire,engine.stopped()?60000:600000);
+    }
+    @Override public void onTrimMemory(int level){
+        super.onTrimMemory(level);
+        if(closed||engine==null||level==TRIM_MEMORY_UI_HIDDEN||level<TRIM_MEMORY_RUNNING_LOW)return;
+        engine.discardAhead();
+        artGeneration++;
+        if(coverTask!=null)coverTask.cancel(true);
+        if(art!=null){art=null;updateControls();}
+        Diagnostics.event(this,"audio_trim_"+level);
     }
     @Override public void onTaskRemoved(Intent intent){
         if(!closed&&engine!=null){

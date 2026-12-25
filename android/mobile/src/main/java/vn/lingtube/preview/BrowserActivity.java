@@ -23,7 +23,9 @@ public final class BrowserActivity extends Activity {
     private JSONObject webTrack;
     private long webUpdated;
     private org.mozilla.geckoview.MediaSession webMedia;
-    private boolean visible;
+    private boolean visible,needsRecovery,restarting;
+    private static long recoveryWindow;
+    private static int recoveries;
     private WebExtensionController extensions;
     private boolean canBack, installing, signingIn;
     private TextView account;
@@ -31,6 +33,7 @@ public final class BrowserActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        Diagnostics.event(this,runtime==null?"process_start":"activity_create");
         if(runtime==null)runtime=GeckoRuntime.create(getApplicationContext());
         LinearLayout frame=new LinearLayout(this);
         frame.setOrientation(LinearLayout.VERTICAL);
@@ -59,6 +62,10 @@ public final class BrowserActivity extends Activity {
         }
         extensions=runtime.getWebExtensionController();
         session=new GeckoSession(new GeckoSessionSettings.Builder().suspendMediaWhenInactive(true).build());
+        session.setContentDelegate(new GeckoSession.ContentDelegate(){
+            @Override public void onCrash(GeckoSession s){lostContent(s,"content_crash");}
+            @Override public void onKill(GeckoSession s){lostContent(s,"content_kill");}
+        });
         session.setMediaSessionDelegate(new org.mozilla.geckoview.MediaSession.Delegate(){
             @Override public void onActivated(GeckoSession s,org.mozilla.geckoview.MediaSession m){webMedia=m;}
             @Override public void onDeactivated(GeckoSession s,org.mozilla.geckoview.MediaSession m){if(webMedia==m)webMedia=null;}
@@ -94,6 +101,9 @@ public final class BrowserActivity extends Activity {
         });
         account.setOnClickListener(v->session.loadUri(HOME));
         session.setProgressDelegate(new GeckoSession.ProgressDelegate(){
+            @Override public void onPageStart(GeckoSession s,String url){
+                Diagnostics.event(BrowserActivity.this,"page_start");
+            }
             @Override public void onPageStop(GeckoSession s,boolean ok){
                 loading.setVisibility(View.GONE);
                 if(!ok&&!isFinishing())toast("Không tải được trang. Kiểm tra kết nối hoặc chạm Quay lại.");
@@ -128,7 +138,9 @@ public final class BrowserActivity extends Activity {
                     return GeckoResult.fromValue((Object)true);
                 }
             },"lingtube");
-            session.loadUri(startUrl());
+            String url=startUrl();
+            if(Intent.ACTION_SEND.equals(getIntent().getAction()))setIntent(new Intent(this,BrowserActivity.class).setAction(Intent.ACTION_MAIN));
+            session.loadUri(url);
             manageBlocker(true);
         },err->{
             if(isDestroyed())return;
@@ -140,7 +152,10 @@ public final class BrowserActivity extends Activity {
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);
         setIntent(intent);
-        if(Intent.ACTION_SEND.equals(intent.getAction())&&session!=null)session.loadUri(startUrl());
+        if(Intent.ACTION_SEND.equals(intent.getAction())&&session!=null){
+            session.loadUri(startUrl());
+            setIntent(new Intent(this,BrowserActivity.class).setAction(Intent.ACTION_MAIN));
+        }
     }
     private String startUrl(){
         if(Intent.ACTION_SEND.equals(getIntent().getAction())){
@@ -205,6 +220,7 @@ public final class BrowserActivity extends Activity {
         try{
             JSONObject request=new JSONObject(raw);
             String op=request.optString("op");
+            if(op.equals("layout"))return new JSONObject().put("split",isInMultiWindowMode()).toString();
             if(op.equals("web")){
                 if(!visible||PlaybackService.running())return "{}";
                 if(!AudioEngine.validId(request.optString("id"))){webTrack=null;return "{}";}
@@ -231,9 +247,42 @@ public final class BrowserActivity extends Activity {
             PlaybackService.message(this,track);
         }catch(JSONException ignored){}
     }
+    private void lostContent(GeckoSession lost,String event){
+        if(session!=lost||needsRecovery||restarting||isFinishing()||isDestroyed())return;
+        Diagnostics.event(this,event);
+        needsRecovery=true;webMedia=null;
+        if(webTrack!=null){PlaybackService.saveVideo(this,webTrack);webTrack=null;}
+        // Wait for a visible window. The audio service stays alive across recreation.
+        view.post(this::recoverIfVisible);
+    }
+    private void recoverIfVisible(){
+        if(!visible||!needsRecovery||restarting||isFinishing()||isDestroyed())return;
+        long now=SystemClock.elapsedRealtime();
+        if(now-recoveryWindow>60000){recoveries=0;recoveryWindow=now;}
+        if(recoveries>=2){
+            loading.setVisibility(View.GONE);
+            account.setText("Chạm để mở lại giao diện LingTube");
+            account.setVisibility(View.VISIBLE);
+            account.setOnClickListener(v->{recoveries=0;recoverIfVisible();});
+            return;
+        }
+        recoveries++;restarting=true;
+        Diagnostics.event(this,"restore_ui");
+        setIntent(new Intent(this,BrowserActivity.class).setAction(Intent.ACTION_MAIN));
+        recreate();
+    }
+    @Override public void onTrimMemory(int level){
+        super.onTrimMemory(level);
+        if(level!=TRIM_MEMORY_UI_HIDDEN)Diagnostics.event(this,"ui_trim_"+level);
+    }
+    @Override public void onMultiWindowModeChanged(boolean multi,android.content.res.Configuration config){
+        super.onMultiWindowModeChanged(multi,config);
+        Diagnostics.event(this,multi?"split_enter":"split_leave");
+    }
     @Override protected void onResume(){
         super.onResume();
         visible=true;
+        if(needsRecovery){recoverIfVisible();return;}
         if(PlaybackService.running()&&webMedia!=null)webMedia.pause();
     }
     @Override protected void onPause(){
@@ -254,7 +303,7 @@ public final class BrowserActivity extends Activity {
         webTrack=null;webMedia=null;
         extensions.setPromptDelegate(null);
         view.releaseSession();
-        session.close();
+        if(session.isOpen())session.close();
         super.onDestroy();
     }
 }

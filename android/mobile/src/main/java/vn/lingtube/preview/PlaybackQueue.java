@@ -8,6 +8,15 @@ final class PlaybackQueue {
     final List<String> ids = new ArrayList<>(), history = new ArrayList<>(), forward = new ArrayList<>();
     boolean shuffled;
     boolean hasNext(String id) {return ids.size()>1 && ids.contains(id);}
+    String peekNext(String id) {
+        int at=ids.indexOf(id);
+        if(at<0||ids.size()<2)return null;
+        if(shuffled)for(int i=forward.size()-1;i>=0;i--){
+            String candidate=forward.get(i);
+            if(!candidate.equals(id)&&ids.contains(candidate))return candidate;
+        }
+        return ids.get((at+1)%ids.size());
+    }
     String step(String id, int delta) {
         int at=ids.indexOf(id);
         if(at<0 || ids.size()<2)return null;

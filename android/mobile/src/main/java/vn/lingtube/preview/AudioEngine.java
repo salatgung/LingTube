@@ -4,6 +4,8 @@ import android.os.Handler;
 import android.os.Looper;
 import androidx.media3.common.*;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.DefaultLoadControl;
+import android.os.SystemClock;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import org.json.*;
@@ -17,7 +19,16 @@ final class AudioEngine {
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService executor=Executors.newFixedThreadPool(2);
     private Future<?> task;
-    private ExoPlayer player;
+    private ExoPlayer player,reusable;
+    private Player.Listener listener;
+    private Future<?> lookup;
+    private int ticket;
+    private String aheadId="",aheadMode="";
+    private AudioSource.Result ahead;
+    private long validUntil;
+    private boolean usingAhead;
+    private final Runnable prefetch=this::prefetchNext;
+    private final Runnable expireAhead=this::discardAhead;
     private AudioSource.Result result;
     final PlaybackQueue queue=new PlaybackQueue();
     String id="",token="",phase="idle",title="",author="",quality="best";
@@ -28,15 +39,62 @@ final class AudioEngine {
     private final Runnable timeout=()->retry(true);
 
     AudioEngine(PlaybackService owner){service=owner;}
+    // Only one future track may hold extraction data. No second decoder or stream.
+    void discardAhead(){
+        main.removeCallbacks(prefetch);
+        main.removeCallbacks(expireAhead);
+        ticket++;
+        if(lookup!=null)lookup.cancel(true);
+        lookup=null;ahead=null;aheadId="";aheadMode="";
+    }
+    void queueChanged(){
+        discardAhead();
+        if(playing())main.postDelayed(prefetch,1800);
+    }
+    private void prefetchNext(){
+        if(!playing()||paused||lookup!=null||ahead!=null)return;
+        String key=queue.peekNext(id),mode=quality;
+        if(key==null||id.equals(key))return;
+        // For long mixes delay extraction so the URL is still usable at the end.
+        long remaining=duration()-position();
+        if(remaining>270000){main.postDelayed(prefetch,remaining-180000);return;}
+        int stamp=++ticket;
+        lookup=executor.submit(()->{
+            try{
+                AudioSource.Result data=AudioSource.resolve(key,mode);
+                main.post(()->{
+                    if(stamp!=ticket)return;
+                    lookup=null;
+                    if(data.choices.isEmpty()||!key.equals(queue.peekNext(id))||!mode.equals(quality))return;
+                    aheadId=key;aheadMode=mode;ahead=data;
+                    validUntil=SystemClock.elapsedRealtime()+300000;
+                    main.postDelayed(expireAhead,300000);
+                });
+            }catch(Exception|LinkageError ignored){
+                main.post(()->{if(stamp==ticket)lookup=null;});
+            }
+        });
+    }
+    private void clearMedia(){
+        ExoPlayer p=player;player=null;
+        if(p!=null){
+            if(listener!=null)p.removeListener(listener);
+            listener=null;p.stop();p.clearMediaItems();
+        }
+    }
     private void release(){
         generation++;
         main.removeCallbacksAndMessages(null);
+        discardAhead();
         if(task!=null)task.cancel(true);
-        task=null;
-        ExoPlayer old=player;player=null;
-        if(old!=null)old.release();
+        task=null;result=null;usingAhead=false;
+        clearMedia();
     }
-    void close(){release();executor.shutdownNow();}
+    void close(){
+        release();
+        if(reusable!=null){reusable.release();reusable=null;}
+        executor.shutdownNow();
+    }
     long position(){return player==null?position:Math.max(0,player.getCurrentPosition());}
     long duration(){return player==null?0:Math.max(0,player.getDuration());}
     boolean playing(){return player!=null&&player.isPlaying();}
@@ -66,11 +124,21 @@ final class AudioEngine {
             clamp(request.optLong("ms")),request.optBoolean("paused"));
     }
     private void begin(String key,String label,String artist,long ms,boolean pause){
+        AudioSource.Result cached=key.equals(aheadId)&&quality.equals(aheadMode)
+            &&SystemClock.elapsedRealtime()<validUntil?ahead:null;
         release();
         sequence++;id=key;title=label;author=artist;
         paused=pause;position=ms;index=0;retries=0;result=null;
         phase="loading";service.changed();
-        resolve();
+        if(cached!=null){usingAhead=true;accept(cached);}
+        else resolve();
+    }
+    private void accept(AudioSource.Result found){
+        result=found;
+        if(found.choices.isEmpty()){retry(false);return;}
+        if(!found.title.isEmpty())title=found.title;
+        if(!found.author.isEmpty())author=found.author;
+        prepare();
     }
     private void resolve(){
         int current=++generation;
@@ -81,11 +149,7 @@ final class AudioEngine {
                 final AudioSource.Result found=AudioSource.resolve(key,mode);
                 main.post(()->{
                     if(current!=generation)return;
-                    task=null;result=found;
-                    if(found.choices.isEmpty()){retry(false);return;}
-                    if(!found.title.isEmpty())title=found.title;
-                    if(!found.author.isEmpty())author=found.author;
-                    prepare();
+                    task=null;accept(found);
                 });
             }catch(Exception|LinkageError failure){
                 main.post(()->{if(current==generation)retry(failure instanceof IOException);});
@@ -103,26 +167,34 @@ final class AudioEngine {
         service.changed();
     }
     private void prepare(){
-        ExoPlayer old=player;player=null;
-        if(old!=null)old.release();
+        clearMedia();
+        final int serial=++generation;
         final AudioChoice choice=result.choices.get(index);
         try{
-            DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory()
-                .setConnectTimeoutMs(4500).setReadTimeoutMs(5500).setUserAgent("LingTube/0.7");
-            ExoPlayer p=new ExoPlayer.Builder(service)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(http)).build();
+            if(reusable==null){
+                DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory()
+                    .setConnectTimeoutMs(4500).setReadTimeoutMs(5500).setUserAgent("LingTube/0.8");
+                DefaultLoadControl load=new DefaultLoadControl.Builder()
+                    .setBufferDurationsMsForStreaming(8000,22000,1250,2500)
+                    .setTargetBufferBytes(2*1024*1024).setBackBuffer(0,false).build();
+                reusable=new ExoPlayer.Builder(service).setLoadControl(load)
+                    .setMediaSourceFactory(new DefaultMediaSourceFactory(http)).build();
+                reusable.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),true);
+                reusable.setHandleAudioBecomingNoisy(true);
+                reusable.setWakeMode(C.WAKE_MODE_NETWORK);
+            }
+            final ExoPlayer p=reusable;
             player=p;
-            // Android/ExoPlayer manage transient focus loss, ducking and noisy outputs.
-            p.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
-                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),true);
-            p.setHandleAudioBecomingNoisy(true);
-            p.setWakeMode(C.WAKE_MODE_NETWORK);
-            p.addListener(new Player.Listener(){
+            listener=new Player.Listener(){
                 @Override public void onPlayerError(PlaybackException ex){
-                    if(player!=p)return;
+                    if(serial!=generation||player!=p)return;
                     position=position();
                     main.post(()->{
-                        if(player!=p)return;
+                        if(serial!=generation||player!=p)return;
+                        if(usingAhead){
+                            release();phase="loading";index=0;service.changed();resolve();return;
+                        }
                         int next=index+1;
                         while(next<result.choices.size()&&result.choices.get(next).codec.equals(choice.codec))next++;
                         if(index==0&&next<result.choices.size()&&result.choices.get(next).trackRank==choice.trackRank){
@@ -132,7 +204,7 @@ final class AudioEngine {
                     });
                 }
                 @Override public void onPlaybackStateChanged(int state){
-                    if(player!=p||p.getPlayerError()!=null)return;
+                    if(serial!=generation||player!=p||p.getPlayerError()!=null)return;
                     if(state==Player.STATE_READY){
                         phase="ready";main.removeCallbacks(timeout);
                     }else if(state==Player.STATE_BUFFERING){
@@ -140,7 +212,7 @@ final class AudioEngine {
                     }else if(state==Player.STATE_ENDED){
                         main.removeCallbacks(timeout);
                         main.post(()->{
-                            if(player!=p||p.getPlaybackState()!=Player.STATE_ENDED)return;
+                            if(serial!=generation||player!=p||p.getPlaybackState()!=Player.STATE_ENDED)return;
                             if(!paused&&queue.hasNext(id)){step(1);return;}
                             phase="ended";paused=true;position=0;release();service.changed();
                         });
@@ -149,19 +221,25 @@ final class AudioEngine {
                     service.changed();
                 }
                 @Override public void onPlayWhenReadyChanged(boolean value,int reason){
-                    if(player==p&&p.getPlayerError()==null){paused=!value;service.changed();}
+                    if(serial==generation&&player==p&&p.getPlayerError()==null){paused=!value;service.changed();}
                 }
                 @Override public void onIsPlayingChanged(boolean playing){
-                    if(player==p)service.changed();
+                    if(serial!=generation||player!=p)return;
+                    main.removeCallbacks(prefetch);
+                    if(playing)main.postDelayed(prefetch,1800);
+                    else if(!p.getPlayWhenReady())discardAhead();
+                    service.changed();
                 }
-            });
+            };
+            p.addListener(listener);
+            main.removeCallbacks(timeout);main.postDelayed(timeout,20000);
             p.setMediaItem(MediaItem.fromUri(choice.url),position);
             p.setPlayWhenReady(!paused);p.prepare();
             service.changed();
         }catch(RuntimeException|LinkageError failure){retry(false);}
     }
     void pause(){
-        paused=true;
+        discardAhead();paused=true;
         if(player!=null)player.pause();
         service.changed();
     }
@@ -175,6 +253,9 @@ final class AudioEngine {
     void seek(long ms){
         position=clamp(ms);
         if(player!=null)player.seekTo(position);
+        if(playing()&&ahead==null&&lookup==null){
+            main.removeCallbacks(prefetch);main.postDelayed(prefetch,1800);
+        }
         service.changed();
     }
     void step(int delta){
