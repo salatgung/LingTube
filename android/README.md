@@ -1,4 +1,4 @@
-# LingTube 0.8
+# LingTube 0.8.1
 
 ## Nghe nền
 
@@ -16,15 +16,19 @@ Dịch vụ phát nhạc dùng Media3 ExoPlayer và MediaSession của Android. 
 
 ## Cài đặt và nâng cấp
 
-Chọn một APK cho mỗi máy. Dùng LingTube-0.8-ARM64.apk nếu Android hỗ trợ arm64-v8a. Dùng LingTube-0.8-ARM32.apk với Android chỉ hỗ trợ armeabi-v7a. Bản 0.8 dùng cùng tên gói và khóa thử với 0.7. Cài cập nhật trực tiếp để giữ dữ liệu đã lưu. Không cần gỡ bản cũ.
+Chọn một APK cho mỗi máy. Dùng LingTube-0.8.1-ARM64.apk nếu Android hỗ trợ arm64-v8a. Dùng LingTube-0.8.1-ARM32.apk với Android chỉ hỗ trợ armeabi-v7a. Bản 0.8.1 dùng cùng tên gói và khóa ký với 0.8. Cuối trang Cài đặt hiển thị phiên bản, kiến trúc đang chạy và số bản dựng. Cài cập nhật trực tiếp để giữ dữ liệu đã lưu. Không cần gỡ bản cũ.
 
 ## Hiệu ứng và bố cục
 
-Khi đổi bài, hiệu ứng hai mảng màu kéo dài 300 ms. Khi chia màn hình hoặc cửa sổ hẹp hơn 760 px, ảnh chuyển mờ trong 180 ms. Khi thiết bị yêu cầu giảm chuyển động, ảnh đổi ngay. Mỗi lần đổi ảnh, ứng dụng tạo hai lớp nền 320 × 180 và 160 × 90. Độ mờ tăng dần từ dòng cuối của tên bài xuống các nút điều khiển.
+Khi chia màn hình, ứng dụng bỏ hoạt ảnh chuyển bài, chọn ảnh bìa tối đa ở mức sddefault (640 px) và hiển thị ảnh cùng nền đã xử lý trong một khung hình. Ở chế độ toàn màn hình, hiệu ứng hai mảng màu kéo dài 300 ms với cửa sổ rộng từ 760 px. Cửa sổ hẹp hơn dùng chuyển mờ trong 180 ms. Khi thiết bị yêu cầu giảm chuyển động, ảnh đổi ngay. Mỗi lần đổi ảnh, ứng dụng tạo hai lớp nền 320 × 180 và 160 × 90. Độ mờ tăng dần từ dòng cuối của tên bài xuống các nút điều khiển.
 
 Trong cửa sổ rộng, danh sách chờ nằm bên phải. Với danh sách dài, ứng dụng chỉ dựng các hàng gần vùng nhìn thấy. Trong cửa sổ hẹp, chạm dòng Tiếp theo để phát bài kế.
 
+Font Roboto đi kèm hỗ trợ tiếng Việt. Xem [giấy phép SIL OFL 1.1](mobile/src/main/assets/lingtube/Roboto-OFL.txt). Chạy `node tests/headunit081.cjs` để kiểm tra phông chữ, bố cục, trạng thái mất luồng và thông tin phiên bản với trình phát mô phỏng.
+
 ## Hiệu năng và khôi phục
+
+Ứng dụng giữ thời lượng đã biết của bài hiện tại khi kết nối lại. Nếu chưa biết thời lượng, giao diện hiện dấu gạch. Khi trình phát tự động chuyển sang GeckoView, ứng dụng tận dụng trang của cùng bài nếu có. Trong 30 giây, ứng dụng tránh tự chuyển lặp lại cho bài vừa lỗi.
 
 Trong một phiên nghe, LingTube dùng lại ExoPlayer và có thể tra cứu trước thông tin luồng của một bài kế tiếp. Nếu Android thu hồi tiến trình hiển thị, ứng dụng thử mở lại giao diện khi cửa sổ hiện ra và kết nối với dịch vụ phát nhạc còn chạy. Sau hai lần khôi phục tự động trong một phút, chạm vào thông báo để mở lại giao diện. Nhật ký chẩn đoán trên thiết bị giữ tối đa 32 sự kiện, chỉ gồm thời điểm và mã sự kiện.
 
@@ -44,7 +48,7 @@ Bản thử Android 8 trở lên cho arm64-v8a và armeabi-v7a. Dự án Android
 
 ## Dựng ứng dụng
 
-Mở thư mục android bằng Android Studio và dùng Gradle 9.4.1 cài sẵn nếu chưa có Gradle Wrapper. Chờ Gradle đồng bộ rồi dùng Build → Assemble Project. Cần Gradle 9.4.1, Android SDK 37.2 và JDK tương thích. Gradle tạo hai APK trong mobile/build/outputs/apk/debug, tên lần lượt là mobile-arm64-v8a-debug.apk và mobile-armeabi-v7a-debug.apk. APK 0.8 được đóng gói trực tiếp bằng Android SDK với mã ứng dụng biên dịch mới và các thư viện đã biên dịch sẵn, không thu gọn bằng R8. Cấu hình debug của Gradle đã tắt gỡ lỗi, bật R8 và thu gọn tài nguyên theo mobile/preview.pro. Máy phát triển có thể dùng khóa riêng trong .work/preview.jks và cấu hình tương ứng trong .work/signing.properties. Bản mã nguồn không chứa khóa ký. Nếu tự dựng trên máy khác, khóa debug mới sẽ không cài đè được lên APK hiện tại.
+Mở thư mục android bằng Android Studio và dùng Gradle 9.4.1 cài sẵn nếu chưa có Gradle Wrapper. Chờ Gradle đồng bộ rồi dùng Build → Assemble Project. Cần Gradle 9.4.1, Android SDK 37.2 và JDK tương thích. Gradle tạo hai APK trong mobile/build/outputs/apk/debug, tên lần lượt là mobile-arm64-v8a-debug.apk và mobile-armeabi-v7a-debug.apk. APK 0.8.1 được đóng gói trực tiếp bằng Android SDK với mã ứng dụng biên dịch mới và các thư viện đã biên dịch sẵn, không thu gọn bằng R8. Cấu hình debug của Gradle đã tắt gỡ lỗi, bật R8 và thu gọn tài nguyên theo mobile/preview.pro. Máy phát triển có thể dùng khóa riêng trong .work/preview.jks và cấu hình tương ứng trong .work/signing.properties. Bản mã nguồn không chứa khóa ký. Nếu tự dựng trên máy khác, khóa debug mới sẽ không cài đè được lên APK hiện tại.
 
 ## Kiểm tra khi đỗ xe
 
