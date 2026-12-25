@@ -15,7 +15,13 @@ Open **Assets** on the release page and download the APK that matches your Andro
 
 If you already use LingTube, choose the same architecture and install the update over your existing version to keep your playlists and settings.
 
-## Features in version 0.7
+## What’s new in 0.8
+
+- Track changes use a 300 ms transition or a 180 ms fade in narrow windows and split screen. The current cover stays visible while the next one loads.
+- Long playlists render only the rows near the screen. LingTube also prepares the blurred background once per cover.
+- LingTube reuses one audio player and can look up the next track in advance. If Android closes the web interface while music is playing, LingTube tries to reconnect to the active session when you return.
+
+## Features
 
 - Search for songs, pin playlists, save favorites, and shuffle your queue.
 - Control playback from the lock screen, notifications, or supported headsets.
