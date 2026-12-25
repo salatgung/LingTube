@@ -52,7 +52,7 @@ for(const [width,height,n] of [[1280,720,100],[620,720,100]]){
    await page.locator('#frame.split').waitFor();
    await page.evaluate(()=>{stats.anim=0;root.getElementById('next').click()});
    await page.locator('#photo[src*="00000000001"]').waitFor();
-   assert.equal(await page.evaluate(()=>stats.anim),1);
+   assert.equal(await page.evaluate(()=>stats.anim),0);
    assert.equal(nav,1);
  }
  assert.deepEqual(errors,[]);

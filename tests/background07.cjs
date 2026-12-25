@@ -65,6 +65,19 @@ function init(queue){
   await p.reload();await p.locator('#play[aria-label="Phát"]').waitFor();
   await p.click('#play');await p.waitForTimeout(100);
   assert.equal(calls.filter(x=>x.op==='start').at(-1).ms,48000);
+  const nativeCopy={...service};
+  let reloads=0;
+  p.on('framenavigated',frame=>{if(frame===p.mainFrame())reloads++});
+  service={...nativeCopy,phase:'failed',duration:0};
+  await p.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  await p.locator('#streamInfo').filter({hasText:'GeckoView dự phòng'}).waitFor({state:'attached'});
+  assert.equal(calls.filter(x=>x.op==='fallback').length,1);
+  assert.equal(await p.innerText('#duration'),'4:14');
+  service={...nativeCopy,phase:'failed',duration:0};
+  await p.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  await p.locator('#artist').filter({hasText:'Không có luồng'}).waitFor();
+  assert.equal(calls.filter(x=>x.op==='fallback').length,1);
+  assert.equal(reloads,0);
   assert.deepEqual(errors,[]);
   console.log('PASS pagehide, reattach, media buttons, queue, video handoff, single player and saved position');
  }finally{await b.close()}
