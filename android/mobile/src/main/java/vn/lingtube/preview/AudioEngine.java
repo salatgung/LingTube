@@ -35,7 +35,8 @@ final class AudioEngine {
     boolean paused,fromVideo;
     int direction=1,sequence;
     private int generation,index,retries;
-    private long position;
+    private long position,knownDuration;
+    boolean reconnecting;
     private final Runnable timeout=()->retry(true);
 
     AudioEngine(PlaybackService owner){service=owner;}
@@ -96,7 +97,11 @@ final class AudioEngine {
         executor.shutdownNow();
     }
     long position(){return player==null?position:Math.max(0,player.getCurrentPosition());}
-    long duration(){return player==null?0:Math.max(0,player.getDuration());}
+    long duration(){
+        long now=player==null?0:player.getDuration();
+        if(now>0)knownDuration=now;
+        return knownDuration;
+    }
     boolean playing(){return player!=null&&player.isPlaying();}
     boolean stopped(){return phase.equals("ended")||phase.equals("failed");}
     static boolean validId(String id){return id.matches("[A-Za-z0-9_-]{11}");}
@@ -120,6 +125,10 @@ final class AudioEngine {
         fromVideo=request.optBoolean("fromVideo");
         updateQueue(request);
         direction=request.optInt("direction",1);
+        if(id.equals(request.optString("id")))duration();
+        else knownDuration=0;
+        long hint=request.optLong("duration");
+        if(hint>0)knownDuration=clamp(hint);
         begin(request.optString("id"),request.optString("title"),request.optString("author"),
             clamp(request.optLong("ms")),request.optBoolean("paused"));
     }
@@ -127,7 +136,7 @@ final class AudioEngine {
         AudioSource.Result cached=key.equals(aheadId)&&quality.equals(aheadMode)
             &&SystemClock.elapsedRealtime()<validUntil?ahead:null;
         release();
-        sequence++;id=key;title=label;author=artist;
+        reconnecting=false;sequence++;id=key;title=label;author=artist;
         paused=pause;position=ms;index=0;retries=0;result=null;
         phase="loading";service.changed();
         if(cached!=null){usingAhead=true;accept(cached);}
@@ -135,7 +144,10 @@ final class AudioEngine {
     }
     private void accept(AudioSource.Result found){
         result=found;
-        if(found.choices.isEmpty()){retry(false);return;}
+        if(found.choices.isEmpty()){
+            Diagnostics.event(service,"stream_unavailable");
+            retry(false);return;
+        }
         if(!found.title.isEmpty())title=found.title;
         if(!found.author.isEmpty())author=found.author;
         prepare();
@@ -157,13 +169,17 @@ final class AudioEngine {
         });
     }
     private void retry(boolean network){
-        if(player!=null)position=position();
+        if(player!=null){duration();position=position();}
         release();
         if(network&&retries<3){
+            reconnecting=true;Diagnostics.event(service,"stream_retry_"+(retries+1));
             long delay=new long[]{1500,4000,9000}[retries++];
             phase="loading";index=0;
             main.postDelayed(this::resolve,delay);
-        }else{phase="failed";paused=true;}
+        }else{
+            Diagnostics.event(service,network?"stream_network_failed":"stream_failed");
+            reconnecting=false;phase="failed";paused=true;
+        }
         service.changed();
     }
     private void prepare(){
@@ -173,7 +189,7 @@ final class AudioEngine {
         try{
             if(reusable==null){
                 DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory()
-                    .setConnectTimeoutMs(4500).setReadTimeoutMs(5500).setUserAgent("LingTube/0.8");
+                    .setConnectTimeoutMs(4500).setReadTimeoutMs(5500).setUserAgent("LingTube/0.8.1");
                 DefaultLoadControl load=new DefaultLoadControl.Builder()
                     .setBufferDurationsMsForStreaming(8000,22000,1250,2500)
                     .setTargetBufferBytes(2*1024*1024).setBackBuffer(0,false).build();
@@ -189,11 +205,12 @@ final class AudioEngine {
             listener=new Player.Listener(){
                 @Override public void onPlayerError(PlaybackException ex){
                     if(serial!=generation||player!=p)return;
-                    position=position();
+                    duration();position=position();
                     main.post(()->{
                         if(serial!=generation||player!=p)return;
                         if(usingAhead){
-                            release();phase="loading";index=0;service.changed();resolve();return;
+                            Diagnostics.event(service,"refresh_cached_stream");
+                            reconnecting=true;release();phase="loading";index=0;service.changed();resolve();return;
                         }
                         int next=index+1;
                         while(next<result.choices.size()&&result.choices.get(next).codec.equals(choice.codec))next++;
@@ -206,7 +223,8 @@ final class AudioEngine {
                 @Override public void onPlaybackStateChanged(int state){
                     if(serial!=generation||player!=p||p.getPlayerError()!=null)return;
                     if(state==Player.STATE_READY){
-                        phase="ready";main.removeCallbacks(timeout);
+                        if(reconnecting)Diagnostics.event(service,"stream_recovered");
+                        reconnecting=false;duration();phase="ready";main.removeCallbacks(timeout);
                     }else if(state==Player.STATE_BUFFERING){
                         phase="loading";main.removeCallbacks(timeout);main.postDelayed(timeout,20000);
                     }else if(state==Player.STATE_ENDED){
@@ -262,11 +280,11 @@ final class AudioEngine {
         String next=queue.step(id,delta);
         if(next==null){if(delta<0)seek(0);return;}
         direction=delta;
-        begin(next,"","",0,false);
+        knownDuration=0;begin(next,"","",0,false);
     }
     JSONObject snapshot(boolean includeTrail) throws JSONException{
         JSONObject s=new JSONObject().put("nativeSession",true).put("token",token).put("id",id)
-            .put("phase",phase).put("paused",paused).put("ms",position()).put("duration",duration())
+            .put("phase",phase).put("reconnecting",reconnecting).put("paused",paused).put("ms",position()).put("duration",duration())
             .put("title",title).put("author",author).put("quality",quality).put("sequence",sequence)
             .put("direction",direction).put("fromVideo",fromVideo);
         if(includeTrail)s.put("historyIds",new JSONArray(queue.history)).put("forwardIds",new JSONArray(queue.forward));

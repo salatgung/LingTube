@@ -52,7 +52,7 @@ public final class PlaybackService extends Service {
     }
     private static String loading(JSONObject request)throws JSONException{
         return new JSONObject().put("id",request.optString("id")).put("token",request.optString("token"))
-            .put("phase","loading").put("ms",request.optLong("ms")).put("paused",request.optBoolean("paused"))
+            .put("phase","loading").put("duration",request.optLong("duration")).put("ms",request.optLong("ms")).put("paused",request.optBoolean("paused"))
             .put("fromVideo",request.optBoolean("fromVideo")).put("nativeSession",true).toString();
     }
     // Both Gecko message delivery and Android service callbacks use the main looper.
@@ -190,7 +190,7 @@ public final class PlaybackService extends Service {
             .setState(state,a.position(),a.playing()?1f:0f).build());
         String label=a.title.isEmpty()?"LingTube":a.title;
         String detail=a.phase.equals("failed")?"Không tải được nhạc · Bấm phát để thử lại":
-            a.phase.equals("loading")?"Đang tải nhạc…":a.author;
+            a.phase.equals("loading")?(a.reconnecting?"Đang kết nối lại…":"Đang tải nhạc…"):a.author;
         String key=label+"|"+detail+"|"+a.duration()+"|"+a.paused+"|"+a.id+"|"+(art!=null);
         if(key.equals(lastNotice))return;
         lastNotice=key;

@@ -215,12 +215,29 @@ public final class BrowserActivity extends Activity {
         else if(canBack)session.goBack();
         else super.onBackPressed();
     }
+    private JSONObject layoutInfo() throws JSONException {
+        // Some head-unit launchers embed a narrow task without declaring multi-window.
+        android.util.DisplayMetrics display=new android.util.DisplayMetrics();
+        getWindowManager().getDefaultDisplay().getRealMetrics(display);
+        int width=view.getWidth();
+        boolean embedded=display.widthPixels>display.heightPixels&&width>0&&width<display.widthPixels*0.83;
+        JSONObject info=new JSONObject().put("split",isInMultiWindowMode()||embedded)
+            .put("arch",android.os.Process.is64Bit()?"ARM64":"ARM32");
+        try{
+            android.content.pm.PackageInfo pkg=getPackageManager().getPackageInfo(getPackageName(),0);
+            info.put("version",pkg.versionName).put("build",pkg.versionCode);
+        }catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
+        return info;
+    }
     private String routeAudio(String raw){
         if(isDestroyed()||raw.length()>120000)return "{}";
         try{
             JSONObject request=new JSONObject(raw);
             String op=request.optString("op");
-            if(op.equals("layout"))return new JSONObject().put("split",isInMultiWindowMode()).toString();
+            if(op.equals("layout"))return layoutInfo().toString();
+            if(op.equals("fallback")){
+                Diagnostics.event(this,"web_fallback");return "{}";
+            }
             if(op.equals("web")){
                 if(!visible||PlaybackService.running())return "{}";
                 if(!AudioEngine.validId(request.optString("id"))){webTrack=null;return "{}";}
