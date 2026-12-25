@@ -15,11 +15,13 @@ Open **Assets** on the release page and download the APK that matches your Andro
 
 If you already use LingTube, choose the same architecture and install the update over your existing version to keep your playlists and settings.
 
-## What’s new in 0.8
+## What’s new in 0.8.1
 
-- Track changes use a 300 ms transition or a 180 ms fade in narrow windows and split screen. The current cover stays visible while the next one loads.
-- Long playlists render only the rows near the screen. LingTube also prepares the blurred background once per cover.
-- LingTube reuses one audio player and can look up the next track in advance. If Android closes the web interface while music is playing, LingTube tries to reconnect to the active session when you return.
+- LingTube now bundles Roboto so Vietnamese letters and accents display consistently across devices.
+- In narrow split-screen windows, cover art has more room below the toolbar. The background behind the title and controls is easier to read.
+- To reduce flicker in split screen, LingTube skips transition animations and updates the cover and background together when the new image is ready.
+- During playback retries, the player keeps the last known track duration and avoids repeatedly reloading the same video.
+- Settings now shows the app version, build number, and ARM architecture.
 
 ## Features
 
@@ -55,6 +57,6 @@ Gradle writes both APKs to `android/mobile/build/outputs/apk/debug/`. A local bu
 
 ## Acknowledgments
 
-LingTube uses [GeckoView](https://mozilla.github.io/geckoview/), [AndroidX Media3](https://github.com/androidx/media), and [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor/tree/v0.27.2). Each dependency is subject to its own license.
+LingTube uses [GeckoView](https://mozilla.github.io/geckoview/), [AndroidX Media3](https://github.com/androidx/media), and [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor/tree/v0.27.2). The bundled Roboto font is distributed under the [SIL Open Font License 1.1](android/mobile/src/main/assets/lingtube/Roboto-OFL.txt). Each dependency is subject to its own license.
 
 LingTube is an independent project and is not affiliated with YouTube, Google, or Team NewPipe.
