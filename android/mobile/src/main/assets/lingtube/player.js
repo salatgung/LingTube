@@ -5,6 +5,22 @@
     const mo=new MutationObserver(()=>{if(document.documentElement){mo.disconnect();resolve()}});
     mo.observe(document,{childList:true});
   });
+  const nfc=value=>String(value??'').normalize('NFC');
+  // Load one local variable face for all weights. No remote font service or OS font needed.
+  async function installTypeface(){
+    if(!browser.runtime.getURL||!document.fonts)return;
+    try{
+      const url=browser.runtime.getURL('Roboto.ttf');
+      const file=await fetch(url);
+      if(!file.ok)throw Error('font');
+      const face=new FontFace('LingTube Roboto',await file.arrayBuffer(),{weight:'100 900',style:'normal'});
+      await face.load();
+      document.fonts.add(face);
+    }catch{
+      console.warn('LingTube: bundled font unavailable');
+    }
+  }
+  installTypeface();
   const host=document.createElement('div');
   const shadow=host.attachShadow({mode:'closed'});
   shadow.innerHTML=template;
@@ -38,12 +54,20 @@
   const stage=createStage(root,$,wide);
   const ambience=createAmbient(root,$);
   let sizeTimer,layoutRevision=0;
+  function setSplit(split){
+    if(root.classList.toggle('split',split))ambience.settle();
+  }
+  const embedded=()=>screen.width>screen.height&&innerWidth<screen.width*.83;
+  if(embedded())setSplit(true);
   async function layout(){
     const rev=++layoutRevision;
     const state=await audio.layout();
-    if(rev===layoutRevision)root.classList.toggle('split',!!state?.split);
+    if(rev!==layoutRevision)return;
+    if(typeof state?.split==='boolean'||embedded())setSplit(!!state?.split||embedded());
+    const version=state?.version||browser.runtime.getManifest?.().version;
+    if(version)$('versionText').textContent=['Phiên bản '+version,state?.arch,state?.build?'Build '+state.build:''].filter(Boolean).join(' · ');
   }
-  layout();
+  const initialLayout=layout();
   window.addEventListener('resize',()=>{clearTimeout(sizeTimer);sizeTimer=setTimeout(layout,150)});
 
   let direction=state.requested?.direction===-1?-1:1;
@@ -99,10 +123,19 @@
     if(useNative())startAudio(current,ms,paused);
     else if(audio.active)toWeb(current,ms,paused,false);
   };
+  // Only carry time across engines for the same item.
+  let timingId='',knownSeconds=0;
+  function durationFor(track){
+    if(!track)return 0;
+    if(track.id===timingId&&knownSeconds>0)return knownSeconds;
+    const value=String(track.duration||'').trim();
+    if(!/^\d{1,4}(:[0-5]\d){1,2}$/.test(value))return 0;
+    return value.split(':').reduce((total,n)=>total*60+Number(n),0);
+  }
   function startAudio(t,ms,paused){
     handoff++;fallbackId='';clearRequest();
     stage.set(false);state.last=t;
-    audio.start(t,quality,ms,paused);
+    audio.start(t,quality,ms,paused,durationFor(t));
     save({...playbackState(),requested:null,last:t});
     refresh();
   }
@@ -121,10 +154,10 @@
         save({last:a.track,historyIds,forwardIds,requested:null});
       }
     }
-    if(current&&current.id===a.id&&(current.title!==a.track.title||$('title').textContent!==a.track.title)){
+    if(current&&current.id===a.id&&(current.title!==a.track.title||$('title').textContent!==nfc(a.track.title))){
       Object.assign(current,a.track);
-      $('title').textContent=current.title;
-      $('artist').textContent=current.author||'YouTube';
+      $('title').textContent=nfc(current.title);
+      $('artist').textContent=nfc(current.author||'YouTube');
       if(fav[a.id])fav[a.id]={...current};
       save({last:current,...(fav[current.id]?{fav}:{})});
     }
@@ -143,17 +176,25 @@
       notice('ExoPlayer chưa phát được. Chọn Tự động hoặc GeckoView trong Cài đặt.');
       refresh();return;
     }
-    fallbackId=a.id;
+    // Bound automatic handoffs even if a WebView is recreated during recovery.
+    const now=Date.now(),recent=state.lastFallback;
+    if(navigating||fallbackId===a.id||(recent?.id===a.id&&now>=recent.at&&now-recent.at<30000)){
+      a.paused=true;refresh();
+      notice('Chưa phát được. Chạm Phát để thử lại hoặc chọn Video.');
+      return;
+    }
+    fallbackId=a.id;state.lastFallback={id:a.id,at:now};audio.fallback();
     notice('Đang chuyển sang GeckoView…');
     toWeb(a.track,a.ms,a.paused,false);
   }
   async function toWeb(t,ms,paused,video){
     const seq=++handoff;
     audio.stop();stage.set(video);
-    pending={id:t.id,at:Date.now(),video,ms,paused,backup:fallbackId===t.id};
+    pending={id:t.id,at:Date.now(),video,ms,paused,backup:fallbackId===t.id,duration:durationFor(t)};
     trying=0;lastAttempt=0;
-    const same=Page.videoId()===t.id&&Page.media(document)&&!Page.media(document).error;
-    const saved=save({...playbackState(),last:t,requested:pending});
+    // If already on this watch page, let its media finish initializing in place.
+    const same=Page.videoId()===t.id&&!Page.media(document)?.error;
+    const saved=save({...playbackState(),last:t,requested:pending,...(pending.backup?{lastFallback:state.lastFallback}:{})});
     if(same){tryStart();refresh();return}
     navigating=true;
     await saved;
@@ -241,7 +282,7 @@
   function ribbon(track){
     const visible=track&&!wide.matches&&!panel;
     $('upnext').hidden=!visible;
-    $('nextTitle').textContent=visible?track.title:'';
+    $('nextTitle').textContent=visible?nfc(track.title):'';
     $('nextTime').textContent=visible?track.duration||'':'';
     if(visible){
       thumbnail($('nextArt'),track.id,true);
@@ -288,8 +329,8 @@
         }
       }
       const b=line.firstElementChild,span=b.querySelector('span');
-      if(span.firstChild.textContent!==t.title)span.firstChild.textContent=t.title;
-      if(span.lastChild.textContent!==(t.author||''))span.lastChild.textContent=t.author||'';
+      if(span.firstChild.textContent!==nfc(t.title))span.firstChild.textContent=nfc(t.title);
+      if(span.lastChild.textContent!==nfc(t.author))span.lastChild.textContent=nfc(t.author);
       b.onclick=()=>fn(t);
       if(h){line.style.top=i*h+'px';line.style.height=h+'px'}
       now.set(now.has(key)?key+':'+i:key,line);
@@ -324,7 +365,7 @@
     operation++;panel=mode;
     if(mode)ribbon(null);
     root.classList.toggle('open',!!mode);
-    $('heading').textContent=title||({library:'Danh sách phát',search:'Tìm kiếm',settings:'Cài đặt',google:'Kết nối Google',queue:'Hàng chờ'}[mode]||'Tiếp theo');
+    $('heading').textContent=nfc(title)||({library:'Danh sách phát',search:'Tìm kiếm',settings:'Cài đặt',google:'Kết nối Google',queue:'Hàng chờ'}[mode]||'Tiếp theo');
     $('close').hidden=!mode;
     $('settings').hidden=mode!=='settings';$('browse').hidden=mode==='settings';
     $('actions').replaceChildren();
@@ -462,7 +503,7 @@
     const items=result.rows;
     if(kind==='playlist'){
       const title=result.title||cache?.title||'Playlist '+key;
-      $('heading').textContent=title;
+      $('heading').textContent=nfc(title);
       const pin=()=>{pins[key]={id:key,title,rows:items,seed};save({pins})};
       if(cache&&fresh){
         pin();
@@ -496,7 +537,8 @@
     save({requested:null});
   }
   function tryStart(){
-    if(!pending||pending.id!==videoId()||navigating)return;
+    // Reattaching Android audio can finish before the pending web handoff is cleared.
+    if(audio.active||!pending||pending.id!==videoId()||navigating)return;
     const m=media(),now=Date.now();
     if(now-pending.at>25000||trying>=6){
       clearRequest();
@@ -663,7 +705,7 @@
       current=audio.active?.track||(id&&LT.vid(id)?queue.find(t=>t.id===id)||(state.last?.id===id?state.last:{id,title:'YouTube',author:''}):state.last);
         ambience.load(current?.id||'',direction);
       if(current){
-        $('title').textContent=current.title;$('artist').textContent=current.author||'YouTube';
+        $('title').textContent=nfc(current.title);$('artist').textContent=nfc(current.author||'YouTube');
         $('heart').classList.toggle('active',!!fav[current.id]);
       }else{
         $('title').textContent='Chọn bài để nghe';
@@ -675,7 +717,7 @@
     if(!audio.active&&id&&current&&current.title==='YouTube'){
       const title=document.querySelector('meta[property="og:title"]')?.content||document.title.replace(/ - YouTube$/,'');
       if(title&&title!=='YouTube'&&title!=='Home'){
-        $('title').textContent=current.title=title;
+        $('title').textContent=current.title=nfc(title);
         if(fav[id])fav[id].title=title;
         save({last:current,...(fav[current.id]?{fav}:{})});
       }
@@ -683,20 +725,27 @@
     stage.sync();
     const detail=m?.videoHeight?' · '+m.videoWidth+' × '+m.videoHeight:'';
     const a=audio.active;
-    const format=a?.phase==='expired'?'Đã tạm dừng · Chạm Phát để tiếp tục':a?.phase==='loading'?'Đang tải âm thanh…':a?.phase==='failed'?'Không có luồng phù hợp':
+    const format=a?.phase==='expired'?'Đã tạm dừng · Chạm Phát để tiếp tục':a?.phase==='loading'?(a.reconnecting?'Đang kết nối lại…':'Đang tải âm thanh…'):a?.phase==='failed'?'Không có luồng phù hợp':
       [a?.codec,a?.rate>0?'≈ '+a.rate+' kbps':''].filter(Boolean).join(' · ')||'Chỉ âm thanh';
     const audioInfo=a?'ExoPlayer · '+format+(a.phase==='ready'&&a.codec?' · Chỉ âm thanh':''):'GeckoView'+(id&&id===fallbackId?' dự phòng':'')+detail+' · '+(id?'YouTube tự chọn âm thanh. Chưa xác định bitrate.':'Chưa phát bài nào.');
-    const sub=a?(current?.author&&a.phase==='ready'&&a.codec?current.author+' · '+format:format):current?.author||'YouTube';
+    const sub=nfc(a?(current?.author&&a.phase==='ready'&&a.codec?current.author+' · '+format:format):current?.author||'YouTube');
     if(current&&$('artist').textContent!==sub)$('artist').textContent=sub;
     if($('streamInfo').textContent!==audioInfo)$('streamInfo').textContent=audioInfo;
     const status=m&&!m.paused?'pause':'play';
     if(playerStatus!==status){
       $('play').innerHTML=icon(status);$('play').setAttribute('aria-label',status==='play'?'Phát':'Tạm dừng');playerStatus=status;
     }
-    const sec=m?.currentTime||0,dur=m?.duration;
+    const sec=Math.max(0,Number(m?.currentTime)||0);
+    if(id!==timingId){
+      timingId=id;knownSeconds=0;lastPos=-1;
+      if(id&&current?.id===id)knownSeconds=durationFor(current);
+      if(id&&pending?.id===id&&pending.duration>0)knownSeconds=pending.duration;
+    }
+    if(m?.duration>0&&Number.isFinite(m.duration))knownSeconds=m.duration;
+    const dur=m?.duration===Infinity?Infinity:knownSeconds>=sec?knownSeconds:0;
     if(!seeking&&(lastPos!==sec||Number($('progress').max)!==(Number.isFinite(dur)&&dur>0?dur:1))){
       const valid=Number.isFinite(dur)&&dur>0;
-      const length=valid?clock(dur):dur===Infinity?'Trực tiếp':'0:00';
+      const length=valid?clock(dur):dur===Infinity?'Trực tiếp':id?'–:––':'0:00';
       if($('progress').disabled===valid)$('progress').disabled=!valid;
       if(Number($('progress').max)!==(valid?dur:1))$('progress').max=valid?dur:1;
       $('progress').value=valid?sec:0;
@@ -737,15 +786,16 @@
     if(audio.active){stage.set(false);clearRequest()}
     theme();refresh();updateAccount();webKey='';publishVideo();
   }
+  await Promise.race([initialLayout,new Promise(done=>setTimeout(done,140))]);
   await audio.attach(!Page.videoId()&&!pending,quality);
   if(audio.active){stage.set(false);clearRequest()}
   refresh();if(!rendered)show();
   for(const ev of ['playing','pause','seeked','ended'])document.addEventListener(ev,publishVideo,true);
   window.addEventListener('pageshow',ev=>{if(ev.persisted)reconnect()});
-  window.addEventListener('focus',()=>{if(!audio.active&&!document.hidden)reconnect()});
+  window.addEventListener('focus',()=>{layout();if(!audio.active&&!document.hidden)reconnect()});
   // Native audio publishes its own snapshots. Only poll Gecko's HTML player.
   setInterval(()=>{if(!document.hidden&&!audio.active){refresh();publishVideo()}},900);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)reconnect()});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){layout();reconnect()}});
   // Android can deliver a share to an existing tab by changing only its fragment.
   function receiveShare(){
     const link=LT.link(new URLSearchParams(location.hash.slice(1)).get('ltshare')||'');

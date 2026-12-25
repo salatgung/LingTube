@@ -30,7 +30,7 @@ function createAmbient(root,$){
   }
   function palette(ctx){
     let pixels;
-    try{pixels=ctx.getImageData(0,0,64,36).data}catch{clearPalette();return}
+    try{pixels=ctx.getImageData(0,0,64,36).data}catch{return null}
     let r=0,g=0,b=0,weight=0;
     for(let i=0;i<pixels.length;i+=16){
       const x=pixels[i],y=pixels[i+1],z=pixels[i+2];
@@ -45,23 +45,38 @@ function createAmbient(root,$){
       const h=60*(hi===r?(g-b)/d:hi===g?2+(b-r)/d:4+(r-g)/d);
       hue=(h+360)%360;
     }
-    root.style.setProperty('--hue',String(hue));
-    root.style.setProperty('--sun','hsl('+hue+' 79% 23%)');
-    root.style.setProperty('--daylight','hsl('+hue+' 86% 35%)');
-    root.style.setProperty('--moon','hsl('+hue+' 92% 78%)');
+    return hue;
   }
-  function tint(img){
+  // Draw both backgrounds off screen. A skipped request never changes visible pixels.
+  let buffers=null;
+  function prepare(img){
     sample.width=64;sample.height=36;
     const ctx=sample.getContext('2d',{willReadFrequently:true});
     const h=Math.min(img.naturalHeight,img.naturalWidth*9/16);
     ctx.drawImage(img,0,(img.naturalHeight-h)/2,img.naturalWidth,h,0,0,64,36);
-    palette(ctx);
-    for(const layer of layers){
-      const dst=layer.getContext('2d');
-      dst.clearRect(0,0,layer.width,layer.height);
-      dst.filter=layer===layers[0]?'blur(1.15px)':'blur(3.5px)';
-      dst.drawImage(img,0,(img.naturalHeight-h)/2,img.naturalWidth,h,-12,-6.75,layer.width+24,layer.height+13.5);
-      dst.filter='none';layer.style.opacity='1';
+    const hue=palette(ctx);
+    if(!buffers)buffers=layers.map(()=>document.createElement('canvas'));
+    for(let i=0;i<layers.length;i++){
+      const buffer=buffers[i];
+      buffer.width=layers[i].width;buffer.height=layers[i].height;
+      const dst=buffer.getContext('2d');
+      dst.filter=i===0?'blur(1.15px)':'blur(3.5px)';
+      dst.drawImage(img,0,(img.naturalHeight-h)/2,img.naturalWidth,h,-12,-6.75,buffer.width+24,buffer.height+13.5);
+    }
+    return hue;
+  }
+  function publish(hue){
+    if(hue==null)clearPalette();
+    else{
+      root.style.setProperty('--hue',String(hue));
+      root.style.setProperty('--sun','hsl('+hue+' 79% 23%)');
+      root.style.setProperty('--daylight','hsl('+hue+' 86% 35%)');
+      root.style.setProperty('--moon','hsl('+hue+' 92% 78%)');
+    }
+    for(let i=0;i<layers.length;i++){
+      const dst=layers[i].getContext('2d');
+      dst.globalCompositeOperation='copy';dst.drawImage(buffers[i],0,0);
+      layers[i].style.opacity='1';
     }
   }
   function transition(direction){
@@ -69,8 +84,8 @@ function createAmbient(root,$){
     if(old.hidden)return;
     old.style.opacity='0';
     const done=()=>conceal(old);
-    if(matchMedia('(prefers-reduced-motion: reduce)').matches){done();return}
-    if(root.classList.contains('split')||innerWidth<760){
+    if(root.classList.contains('split')||matchMedia('(prefers-reduced-motion: reduce)').matches){done();return}
+    if(innerWidth<760){
       animate(old,[{opacity:1},{opacity:0}],180,done);
       return;
     }
@@ -98,7 +113,7 @@ function createAmbient(root,$){
     if(!next){reset();return}
     // Never clear the displayed cover just because the CDN is slow.
     timeout=setTimeout(reset,12000);
-    const width=$('cover').clientWidth*(devicePixelRatio||1);
+    const width=Math.min(root.classList.contains('split')?640:1280,$('cover').clientWidth*(devicePixelRatio||1));
     const choices=[['maxresdefault',640],['sddefault',600],['hqdefault',450],['mqdefault',300]]
       .slice(width<=320?3:width<=480?2:width<=700?1:0);
     function request(i,anonymous=true){
@@ -114,11 +129,19 @@ function createAmbient(root,$){
           try{await img.decode()}catch{if(!img.naturalWidth)ok=false}
           if(pending!==img||next!==id)return;
           if(ok){
-            pending=null;clearTimeout(timeout);
-            try{tint(img)}catch{clearPalette();for(const l of layers)l.style.opacity='0'}
-            img.alt='';prior.replaceWith(img);
-            prior=photo;prior.id='prior';photo=img;photo.id='photo';
-            transition(direction);return;
+            clearTimeout(timeout);
+            let hue,prepared=false;
+            try{hue=prepare(img);prepared=true}catch{}
+            requestAnimationFrame(()=>{
+              if(pending!==img||next!==id)return;
+              pending=null;
+              if(prepared)publish(hue);
+              else{clearPalette();for(const layer of layers)layer.style.opacity='0'}
+              img.alt='';prior.replaceWith(img);
+              prior=photo;prior.id='prior';photo=img;photo.id='photo';
+              transition(direction);
+            });
+            return;
           }
         }
         if(!ok&&anonymous&&(i===0||i===choices.length-1))request(i,false);
@@ -129,5 +152,5 @@ function createAmbient(root,$){
     }
     request(0);
   }
-  return {load};
+  return {load,settle};
 }

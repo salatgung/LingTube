@@ -19,12 +19,12 @@ function createAudio(onFallback,onUpdate,queueInfo,trackFor){
     if(v&&!v.paused)v.pause();
   }
   class Session extends EventTarget{
-    constructor(track,quality,ms,paused){
+    constructor(track,quality,ms,paused,duration=0){
       super();
       this.id=track.id;this.track=track;this.quality=quality;
       this.token=Date.now().toString(36)+'_'+Math.random().toString(36).slice(2);
       this.ms=ms;this.paused=paused;this.phase='loading';
-      this.duration=0;this.revision=0;
+      this.duration=duration;this.revision=0;
     }
     get ended(){return this.phase==='ended'}
     get currentTime(){return this.ms/1000}
@@ -41,14 +41,15 @@ function createAudio(onFallback,onUpdate,queueInfo,trackFor){
     }
     apply(s){
       if(s.nativeSession&&LT.vid(s.id)&&s.id!==this.id){
-        this.id=s.id;this.track=trackFor(s.id);
+        this.id=s.id;this.track=trackFor(s.id);this.duration=0;this.phase="loading";
       }
       this.sequence=s.sequence;
       this.fromVideo=!!s.fromVideo;
       if(Number.isFinite(s.ms))this.ms=s.ms;
-      if(Number.isFinite(s.duration))this.duration=s.duration/1000;
-      if(s.title)this.track.title=s.title;
-      if(s.author)this.track.author=s.author;
+      if(Number.isFinite(s.duration)&&s.duration>0)this.duration=s.duration/1000;
+      this.reconnecting=!!s.reconnecting&&s.phase==='loading';
+      if(s.title)this.track.title=s.title.normalize("NFC");
+      if(s.author)this.track.author=s.author.normalize("NFC");
       if(s.phase==='failed'){
         const first=this.phase!=='failed';
         this.phase='failed';
@@ -67,7 +68,7 @@ function createAudio(onFallback,onUpdate,queueInfo,trackFor){
     async command(op){
       clearTimeout(this.timer);
       const rev=++this.revision;
-      const extra=op==='start'?{...queueInfo(),title:this.track.title?.slice(0,300),author:this.track.author?.slice(0,150)}:{};
+      const extra=op==='start'?{...queueInfo(),duration:Math.round(1000*this.duration),title:this.track.title?.slice(0,300),author:this.track.author?.slice(0,150)}:{};
       const s=await send({op,token:this.token,id:this.id,quality:this.quality,ms:this.ms,paused:this.paused,sequence:this.sequence,...extra});
       if(active!==this||rev!==this.revision)return;
       if(!s?.phase&&op==='status'){this.schedule();return}
@@ -84,8 +85,9 @@ function createAudio(onFallback,onUpdate,queueInfo,trackFor){
     detach();
     if(old)send({op:'stop',token:old.token});
   }
-  function start(track,quality,ms=0,paused=false){
-    detach();active=new Session(track,quality,ms,paused);
+  function start(track,quality,ms=0,paused=false,duration=0){
+    if(active?.id===track.id&&active.duration>0)duration=active.duration;
+    detach();active=new Session(track,quality,ms,paused,duration);
     silenceWeb();
     active.command('start');
   }
@@ -106,5 +108,5 @@ function createAudio(onFallback,onUpdate,queueInfo,trackFor){
     if(active&&event.target instanceof HTMLMediaElement)event.target.pause();
   },true);
   window.addEventListener('pagehide',detach);
-  return {get active(){return active},start,stop,attach,syncQueue,layout:()=>send({op:'layout'}),web:data=>send({op:'web',...data})};
+  return {get active(){return active},start,stop,attach,syncQueue,layout:()=>send({op:'layout'}),fallback:()=>send({op:'fallback'}),web:data=>send({op:'web',...data})};
 }
