@@ -30,7 +30,6 @@ main{display:flex;min-height:0;flex:1;position:relative}
 /* Reserve both title lines so the seek bar and transport never shift on a skip. */
 .meta:before,.caption{grid-area:1/1;min-width:0}
 .meta:before{content:"";font-size:var(--title-size);height:calc(var(--title-height,2.44em) + 1.45 * var(--artist-size) + 6px)}
-#outgoing{opacity:0;pointer-events:none}
 .meta{display:grid;align-items:center;text-align:center;position:relative;padding-inline:clamp(35px,4vw,58px)}
 #heart{position:absolute;top:calc(50% - 23px);right:-6px;color:var(--muted)}
 #heart.active{color:#ff695d;background:none}
@@ -107,26 +106,22 @@ nav svg{height:22px}
 #frame:not(.dark) .buttons button:not(#play) svg{filter:drop-shadow(0 1px 3px #ffffff99)}
 .dark .buttons button:not(#play) svg{filter:drop-shadow(0 1px 3px #001521)}
 /* The foreground stays sharp. Fade in the softer backdrop at the title baseline. */
-#sky .soft{position:absolute;inset:0;z-index:1;pointer-events:none;
+#sky #skyB,#sky .soft{pointer-events:none;
   mask-image:linear-gradient(transparent calc(var(--end-title,47vh) - 4px),#0009 calc(var(--end-title,47vh) + 19px),black calc(var(--end-title,47vh) + 66px));
-  backdrop-filter:blur(23px);background:linear-gradient(#eff8f76b,#eff8f780 68%,#eff8f7bc)}
+  }
+#sky .soft{position:absolute;inset:0;z-index:1;background:linear-gradient(#eff8f76b,#eff8f780 68%,#eff8f7bc)}
 .dark #sky .soft{background:linear-gradient(#04162557,#04162582 68%,#041625ba)}
-@supports not (backdrop-filter:blur(1px)){
- #sky .soft{background:linear-gradient(#eff8f799,#eff8f7ce)}
- .dark #sky .soft{background:linear-gradient(#04162599,#041625ce)}
-}
+
 .web #sky,.large #sky{display:none}
 .screen #sky{clip-path:polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,var(--x) var(--y),var(--x) var(--bot),var(--end) var(--bot),var(--end) var(--y),var(--x) var(--y))}
 header{position:relative;gap:clamp(4px,1.25vw,18px);background:linear-gradient(180deg,#ffffff69,#ffffff33);border:0}
 .dark header{background:linear-gradient(180deg,#0615239c,#0a1d2c6b)}
 header:after{content:"";position:absolute;bottom:0;left:0;right:0;height:1px;opacity:.87;background:linear-gradient(90deg,transparent,var(--glow) 20%,var(--glow) 82%,transparent);box-shadow:0 0 10px var(--glow)}
-#rail,#beam,#beam:after{pointer-events:none;position:absolute;display:block}
+#rail{pointer-events:none;position:absolute;display:block}
 #rail{inset:0;overflow:hidden}
-#rail:after,#beam:after{content:'';position:absolute;left:11%;width:68%;bottom:7%;height:2px;background:linear-gradient(90deg,transparent,var(--glow) 45%,transparent);transform:rotate(-5deg);filter:drop-shadow(0 0 3px var(--glow));opacity:.6}
-#beam{bottom:0;width:45%;height:4px;left:0;opacity:0;background:linear-gradient(90deg,transparent,var(--glow) 44%,#fff 56%,var(--glow) 66%,transparent);box-shadow:0 4px 22px color-mix(in srgb,var(--glow) 38%,transparent)}
-#beam:after{width:145%;left:-28%;height:3px;opacity:.95}
+#rail:after{content:'';position:absolute;left:11%;width:68%;bottom:7%;height:2px;background:linear-gradient(90deg,transparent,var(--glow) 45%,transparent);transform:rotate(-5deg);filter:drop-shadow(0 0 3px var(--glow));opacity:.6}
 header button{z-index:1}
-button{transition:background-color .2s,color .22s,transform .14s}
+button{transition:transform .14s}
 #google,#google.connected{color:var(--ink);font-size:clamp(15px,2.65vw,30px);font-weight:580;padding:0 3px;background:none}
 #google.connected b{color:var(--a)}
 #google b{font-size:1.33em}
@@ -147,10 +142,9 @@ button{transition:background-color .2s,color .22s,transform .14s}
 #bladeL:after{left:9%}
 #bladeR:after{right:9%}
 #bladeR{left:calc(50% - .5px);transform-origin:left}
-#seam{opacity:0;position:absolute;inset-block:0;left:calc(50% - 1px);width:2px;background:white;box-shadow:0 0 6px 1px var(--edge),0 0 16px 4px hsl(var(--h) 100% 72%)}
 h1{font-weight:720;letter-spacing:-.02em}
 .caption p{font-size:var(--artist-size);margin:3px 0;font-weight:500}
-#play{background:var(--a);color:var(--bg);box-shadow:0 0 0 1px #fff3 inset,0 0 0 6px color-mix(in srgb,var(--glow) 9%,transparent),0 4px 24px color-mix(in srgb,var(--glow) 36%,transparent);transition:background-color .58s,transform .15s}
+#play{background:var(--a);color:var(--bg);box-shadow:0 0 0 1px #fff3 inset,0 0 0 6px color-mix(in srgb,var(--glow) 9%,transparent),0 4px 24px color-mix(in srgb,var(--glow) 36%,transparent);transition:transform .15s}
 #shuffle[aria-pressed=true],#video[aria-pressed=true]{color:var(--a);background:color-mix(in srgb,var(--glow) 23%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--glow) 32%,transparent),0 0 16px color-mix(in srgb,var(--glow) 12%,transparent)}
 #progress{appearance:none;background:transparent;cursor:pointer;--track:linear-gradient(90deg,var(--glow) var(--pct,0%),color-mix(in srgb,var(--muted) 33%,transparent) var(--pct,0%))}
 #progress::-moz-range-track{height:5px;border-radius:5px;background:var(--track)}
@@ -168,6 +162,11 @@ time{font-variant-numeric:tabular-nums;font-weight:480;font-size:.92em;white-spa
 option{background:var(--bg);color:var(--ink)}
 .row{content-visibility:auto;contain-intrinsic-size:auto 84px}
 #rows{overflow:hidden}
+#rows .window{position:relative;overflow-anchor:none}
+#rows .window .row{position:absolute;inset-inline:0;content-visibility:visible;overflow:hidden;padding-block:6px}
+#rows .window .item{height:100%}
+#rows .window img{max-height:100%}
+#rows .window b{font-size:clamp(16px,2.1vw,26px)}
 @media(min-width:535px) and (min-aspect-ratio:1/1){
  #upnext{display:none}
  #player{flex:1.15}
@@ -231,8 +230,8 @@ select{font:inherit;font-size:15px;color:var(--ink);background:var(--soft);borde
 #streamInfo{font-variant-numeric:tabular-nums;background:var(--soft);border-radius:12px;padding:12px}
 </style>
 <div id="frame"><div id="hole"></div>
-<div id="sky" aria-hidden="true"><i class="soft"></i><canvas id="skyA" width="320" height="180"></canvas><canvas id="skyB" width="320" height="180"></canvas></div>
-<header><div id="rail" aria-hidden="true"><i id="beam"></i></div>
+<div id="sky" aria-hidden="true"><i class="soft"></i><canvas id="skyA" width="320" height="180"></canvas><canvas id="skyB" width="160" height="90"></canvas></div>
+<header><div id="rail" aria-hidden="true"></div>
 <button id="google" aria-label="Kết nối Google"><b>G</b> Kết nối</button>
 <button id="shuffle" data-i="shuffle" aria-label="Trộn bài"></button>
 <button id="themeBtn" data-i="moon" aria-label="Đổi sáng tối"></button>
@@ -240,8 +239,8 @@ select{font:inherit;font-size:15px;color:var(--ink);background:var(--soft);borde
 </header>
 <main>
 <section id="player"><div id="inner">
-<button id="cover" data-i="headset" aria-label="Chọn bài"><img id="prior" alt="" hidden><img id="photo" alt="" hidden><span id="shutter" aria-hidden="true"><i id="bladeL"></i><i id="bladeR"></i><b id="seam"></b></span></button>
-<div class="meta"><div id="outgoing" class="caption" aria-hidden="true"><h1></h1><p></p></div><div id="caption" class="caption"><h1 id="title">Chọn bài để nghe</h1><p id="artist">Tìm kiếm hoặc thêm danh sách phát</p></div><button id="heart" data-i="heart" aria-label="Yêu thích"></button></div>
+<button id="cover" data-i="headset" aria-label="Chọn bài"><img id="prior" alt="" hidden><img id="photo" alt="" hidden><span id="shutter" aria-hidden="true"><i id="bladeL"></i><i id="bladeR"></i></span></button>
+<div class="meta"><div id="caption" class="caption"><h1 id="title">Chọn bài để nghe</h1><p id="artist">Tìm kiếm hoặc thêm danh sách phát</p></div><button id="heart" data-i="heart" aria-label="Yêu thích"></button></div>
 <div><input type="range" min="0" max="100" value="0" step=".1" id="progress" aria-label="Tua"><div class="bar"><span id="elapsed">0:00</span><span id="duration">0:00</span></div></div>
 <div class="buttons"><button id="prev" data-i="prev" aria-label="Bài trước"></button><button id="play" data-i="play" aria-label="Phát"></button><button id="next" data-i="next" aria-label="Bài tiếp"></button></div>
 <button id="upnext" hidden><img id="nextArt" alt=""><span><small id="nextLabel">Tiếp theo</small><b id="nextTitle"></b></span><time id="nextTime"></time></button>

@@ -37,7 +37,7 @@ function createAudio(onFallback,onUpdate,queueInfo,trackFor){
     pause(){this.paused=true;return this.command('pause')}
     schedule(){
       clearTimeout(this.timer);
-      if(!document.hidden&&active===this)this.timer=setTimeout(()=>this.command('status'),this.paused?1200:500);
+      if(!document.hidden&&active===this)this.timer=setTimeout(()=>this.command('status'),this.paused?1600:this.phase==='loading'?500:950);
     }
     apply(s){
       if(s.nativeSession&&LT.vid(s.id)&&s.id!==this.id){
@@ -106,5 +106,5 @@ function createAudio(onFallback,onUpdate,queueInfo,trackFor){
     if(active&&event.target instanceof HTMLMediaElement)event.target.pause();
   },true);
   window.addEventListener('pagehide',detach);
-  return {get active(){return active},start,stop,attach,syncQueue,web:data=>send({op:'web',...data})};
+  return {get active(){return active},start,stop,attach,syncQueue,layout:()=>send({op:'layout'}),web:data=>send({op:'web',...data})};
 }

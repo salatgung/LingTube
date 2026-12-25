@@ -1,5 +1,5 @@
 'use strict';
-// Crossfade two cover samples. The soft layer follows the last title line.
+// Sample two fixed-size layers once per cover. The soft layer follows the last title line.
 function createAmbient(root,$){
   const layers=[$('skyA'),$('skyB')],sample=document.createElement('canvas');
   function anchorBackdrop(){
@@ -8,16 +8,22 @@ function createAmbient(root,$){
   }
   const observer=new ResizeObserver(anchorBackdrop);
   for(const el of [root,$('title'),$('inner'),$('upnext')])observer.observe(el);
-  $('player').addEventListener('scroll',anchorBackdrop,{passive:true});
-  let photo=$('photo'),prior=$('prior');
-  const shutter=$('shutter'),caption=$('caption'),outgoing=$('outgoing');
-  const duration=720,meet=.42;
-  let swap=null;
-  const ease='cubic-bezier(.16,.74,.24,1)';
-  let index=0,id='',pending=null,timeout=0;
-  function animate(el,frames,duration,easing=ease){
-    for(const effect of el.getAnimations())effect.cancel();
-    return el.animate(frames,{duration,easing});
+  let frame=0;
+  $('player').addEventListener('scroll',()=>{
+    if(!frame)frame=requestAnimationFrame(()=>{frame=0;anchorBackdrop()});
+  },{passive:true});
+  let photo=$('photo'),prior=$('prior'),pending=null,id='',timeout=0;
+  const shutter=$('shutter');
+  const effects=new Set();
+  function animate(el,frames,duration,finish){
+    const a=el.animate(frames,{duration,easing:'linear'});
+    effects.add(a);
+    a.onfinish=()=>{effects.delete(a);finish?.()};
+  }
+  function conceal(el){el.hidden=true;el.removeAttribute('src')}
+  function settle(){
+    for(const a of effects){a.onfinish=null;a.cancel()}
+    effects.clear();conceal(prior);
   }
   function clearPalette(){
     for(const key of ['--hue','--sun','--daylight','--moon'])root.style.removeProperty(key);
@@ -45,135 +51,81 @@ function createAmbient(root,$){
     root.style.setProperty('--moon','hsl('+hue+' 92% 78%)');
   }
   function tint(img){
-    const next=layers[1-index],last=layers[index],opacity=Number(getComputedStyle(last).opacity);
     sample.width=64;sample.height=36;
     const ctx=sample.getContext('2d',{willReadFrequently:true});
     const h=Math.min(img.naturalHeight,img.naturalWidth*9/16);
     ctx.drawImage(img,0,(img.naturalHeight-h)/2,img.naturalWidth,h,0,0,64,36);
     palette(ctx);
-    const dst=next.getContext('2d');dst.clearRect(0,0,next.width,next.height);
-    // Filter the cover only once per track. Overscan prevents pale edges.
-    dst.filter='blur(1.15px)';
-    dst.drawImage(img,0,(img.naturalHeight-h)/2,img.naturalWidth,h,-8,-4.5,next.width+16,next.height+9);
-    dst.filter='none';
-    index=1-index;
-    // Keep the old sky underneath while the new one fades over it.
-    last.after(next);
-    last.style.opacity='0';next.style.opacity='1';
-    animate(last,[{opacity},{opacity,offset:.95},{opacity:0}],duration,'linear');
-    animate(next,[{opacity:0},{opacity:1}],duration,'ease-in-out');
-  }
-  function light(direction){
-    const from=direction===1?'-114%':'238%',to=direction===1?'238%':'-114%';
-    animate($('beam'),[{transform:'translateX('+from+')',opacity:0},{opacity:1,offset:.28},
-      {opacity:1,offset:.68},{transform:'translateX('+to+')',opacity:0}],duration,'ease-in-out');
-  }
-  function moveQueue(direction){
-    if(!root.classList.contains('open')){
-      for(const el of [$('rows'),$('upnext')])animate(el,[{opacity:.23,transform:'translateY('+(direction*44)+'px)'},{opacity:1,transform:'none'}],460);
+    for(const layer of layers){
+      const dst=layer.getContext('2d');
+      dst.clearRect(0,0,layer.width,layer.height);
+      dst.filter=layer===layers[0]?'blur(1.15px)':'blur(3.5px)';
+      dst.drawImage(img,0,(img.naturalHeight-h)/2,img.naturalWidth,h,-12,-6.75,layer.width+24,layer.height+13.5);
+      dst.filter='none';layer.style.opacity='1';
     }
-  }
-  function conceal(img){
-    img.hidden=true;img.removeAttribute('src');
   }
   function transition(direction){
-    // Both edges meet just before the cover switches. The second half
-    // contracts each panel toward the seam, without distorting either photo.
+    const old=prior;
+    if(old.hidden)return;
+    old.style.opacity='0';
+    const done=()=>conceal(old);
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches){done();return}
+    if(root.classList.contains('split')||innerWidth<760){
+      animate(old,[{opacity:1},{opacity:0}],180,done);
+      return;
+    }
     shutter.classList.toggle('reverse',direction<0);
-    animate(shutter,[{opacity:0},{opacity:1,offset:.18},{opacity:1,offset:.9},{opacity:0}],duration,'linear');
+    animate(shutter,[{opacity:0},{opacity:1,offset:.18},{opacity:1,offset:.9},{opacity:0}],300);
     for(const [blade,side] of [[$('bladeL'),-1],[$('bladeR'),1]]){
       const full='translateX(0%) scaleX(1)';
-      animate(blade,[
-        {transform:'translateX('+(side*100)+'%) scaleX(1)',easing:'ease-in-out'},
-        {transform:full,offset:meet-.01},
-        {transform:full,offset:meet+.01,easing:'ease-in-out'},
-        {transform:'translateX(0%) scaleX(0)'}
-      ],duration,'linear');
+      animate(blade,[{transform:'translateX('+(side*100)+'%) scaleX(1)',easing:'ease-in-out'},
+        {transform:full,offset:.40},{transform:full,offset:.44,easing:'ease-in-out'},
+        {transform:'translateX(0%) scaleX(0)'}],300);
     }
-    animate($('seam'),[{opacity:0,offset:.35},{opacity:1,offset:.44},
-      {opacity:1,offset:.83},{opacity:0,offset:.99}],duration,'linear');
-    animate(outgoing,[{opacity:1},{opacity:1,offset:.15},{opacity:0,offset:meet},{opacity:0}],duration,'linear');
-    animate(caption,[{opacity:0},{opacity:0,offset:meet},{opacity:1,offset:.77},{opacity:1}],duration,'linear');
-    const old=prior;
-    old.style.opacity='0';
-    swap=animate(old,[{opacity:1},{opacity:1,offset:meet-.005},{opacity:0,offset:meet},{opacity:0}],duration,'linear');
-    swap.onfinish=()=>{conceal(old);swap=null};
-    light(direction);
+    animate(old,[{opacity:1},{opacity:1,offset:.41},{opacity:0,offset:.42},{opacity:0}],300,done);
   }
   function load(next,direction=1){
     if(next===id)return;
-    id=next;
-    moveQueue(direction);
-    if(pending){pending.onload=pending.onerror=null;pending.removeAttribute('src');pending=null}
-    clearTimeout(timeout);
-    // Rapid skips resume from whichever cover was visible, even mid-wipe.
-    const keepOld=swap&&swap.currentTime<duration*meet;
-    if(swap){swap.onfinish=null;swap.cancel();swap=null}
-    for(const el of [shutter,...shutter.children,caption,outgoing,photo,$('beam')]){
-      for(const effect of el.getAnimations())effect.cancel();
+    id=next;settle();clearTimeout(timeout);
+    function cancel(){
+      if(pending){pending.onload=pending.onerror=null;pending.removeAttribute('src');pending=null}
     }
-    if(!keepOld&&!photo.hidden){
-      conceal(prior);
-      [prior,photo]=[photo,prior];
-      prior.id='prior';photo.id='photo';
-    }
-    conceal(photo);
-    prior.style.opacity=photo.style.opacity='';
-    if(!keepOld&&caption.style.opacity!=='0'){
-      outgoing.firstElementChild.textContent=$('title').textContent;
-      outgoing.lastElementChild.textContent=$('artist').textContent;
-    }
-    outgoing.style.opacity='1';caption.style.opacity='0';
-    let started=false;
-    function begin(){
-      if(started)return;
-      started=true;clearTimeout(timeout);
-      outgoing.style.opacity='';caption.style.opacity='';
-      transition(direction);
-    }
+    cancel();
     function reset(){
-      if(started)return;
-      clearPalette();
-      for(const el of layers){
-        const opacity=Number(getComputedStyle(el).opacity);
-        el.style.opacity='0';
-        animate(el,[{opacity},{opacity:0}],duration,'ease-in-out');
-      }
-      begin();
+      cancel();clearTimeout(timeout);clearPalette();conceal(photo);
+      for(const layer of layers)layer.style.opacity='0';
     }
     if(!next){reset();return}
-    // Bound the wait for the incoming palette. A slow CDN must never hold
-    // the old title or replay the shutter when the artwork eventually loads.
-    timeout=setTimeout(reset,250);
-    // Each candidate must be large enough to rule out YouTube's tiny missing-art tile.
-    // Only the now-playing cover uses maxres. Use the same image for display and sampling.
-    const choices=[['maxresdefault',640],['sddefault',600],['hqdefault',450],['mqdefault',300]];
+    // Never clear the displayed cover just because the CDN is slow.
+    timeout=setTimeout(reset,12000);
+    const width=$('cover').clientWidth*(devicePixelRatio||1);
+    const choices=[['maxresdefault',640],['sddefault',600],['hqdefault',450],['mqdefault',300]]
+      .slice(width<=320?3:width<=480?2:width<=700?1:0);
     function request(i,anonymous=true){
-      if(i>=choices.length){pending=null;reset();return}
+      if(i>=choices.length){reset();return}
       const [name,minWidth]=choices[i];
       const img=pending=new Image();
       img.decoding='async';img.fetchPriority='high';
       if(anonymous)img.crossOrigin='anonymous';
-      const settle=ok=>{
-        if(pending!==img||id!==next)return;
+      const ready=async ok=>{
+        if(pending!==img)return;
         img.onload=img.onerror=null;
-        if(ok&&img.naturalWidth>=minWidth&&img.naturalHeight>=165){present(img);return}
-        // A CDN can allow display but deny pixel sampling. Keep HD in that case.
-        if(!ok&&anonymous&&i===0)request(i,false);
-        else request(i+1,i+1<choices.length-1);
+        if(ok&&img.naturalWidth>=minWidth&&img.naturalHeight>=165){
+          try{await img.decode()}catch{if(!img.naturalWidth)ok=false}
+          if(pending!==img||next!==id)return;
+          if(ok){
+            pending=null;clearTimeout(timeout);
+            try{tint(img)}catch{clearPalette();for(const l of layers)l.style.opacity='0'}
+            img.alt='';prior.replaceWith(img);
+            prior=photo;prior.id='prior';photo=img;photo.id='photo';
+            transition(direction);return;
+          }
+        }
+        if(!ok&&anonymous&&(i===0||i===choices.length-1))request(i,false);
+        else request(i+1);
       };
-      img.onload=()=>settle(true);
-      img.onerror=()=>settle(false);
+      img.onload=()=>ready(true);img.onerror=()=>ready(false);
       img.src='https://i.ytimg.com/vi/'+next+'/'+name+'.jpg';
-    }
-    function present(img){
-      pending=null;
-      const late=started;
-      try{tint(img)}catch{clearPalette()}
-      img.alt='';img.id='photo';photo.replaceWith(img);photo=img;
-      if(!late&&prior.hidden)animate(photo,[{opacity:0},{opacity:0,offset:meet-.005},{opacity:1,offset:meet},{opacity:1}],duration,'linear');
-      if(late)animate(photo,[{opacity:0},{opacity:1}],220,'ease-out');
-      begin();
     }
     request(0);
   }
