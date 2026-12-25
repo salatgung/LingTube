@@ -39,9 +39,9 @@ function init(){
  await click('searchBtn');await p.fill('#query','Đi');await p.press('#query','Enter');await p.locator('.item').first().click();
  await art('a');
  const cover=()=>p.locator('#photo').evaluate(el=>[el.src.split('/').pop(),el.naturalWidth]);
- assert.deepEqual(await cover(),['maxresdefault.jpg',1280]);const a=await color();assert.ok(a);
+ assert.deepEqual(await cover(),['hqdefault.jpg',480]);const a=await color();assert.ok(a);
  assert.match(await p.innerText('#upnext'),/Bước qua mùa cô đơn/);
- assert.equal(await p.locator('#skyA,#skyB').evaluateAll(els=>els.map(el=>+getComputedStyle(el).opacity).reduce((a,b)=>a+b)),1);
+ assert.equal(await p.locator('#skyA,#skyB').evaluateAll(els=>els.map(el=>+getComputedStyle(el).opacity).reduce((a,b)=>a+b)),2);
  async function checkBackdrop(){
    const info=await p.locator('#frame').evaluate(root=>{
      const sky=root.querySelector('#sky'),layer=sky.querySelector('.soft');
@@ -53,9 +53,9 @@ function init(){
    });
    assert.ok(info.delta<1,JSON.stringify(info));
    assert.equal(info.height,info.frame);
-   assert.equal(info.filter,'blur(23px)');
+   assert.equal(info.filter,'none');
    assert.match(info.mask,/linear-gradient/);
-   assert.deepEqual(info.canvases,[[320,180],[320,180]]);
+   assert.deepEqual(info.canvases,[[320,180],[160,90]]);
  }
  for(const [width,height] of [[390,844],[667,1200],[360,720],[320,640],[844,390],[1333,1200]]){
    await p.setViewportSize({width,height});await p.waitForTimeout(180);
@@ -71,40 +71,40 @@ function init(){
    return [r.x,r.y,r.width,r.height];
  }));
  const fixed=await controls();
- async function checkWipe(action,letter,previous){
+ async function checkWipe(action,letter,title){
    await click(action);
    await p.locator('#photo[src*="/vi/'+letter.repeat(11)+'/"]').waitFor();
    const sample=await p.locator('#frame').evaluate((root,action)=>{
      const el=id=>root.querySelector('#'+id),style=id=>getComputedStyle(el(id));
-     const effects=root.getAnimations({subtree:true}).filter(a=>a.effect.getTiming().duration===720);
+     const effects=root.getAnimations({subtree:true}).filter(a=>a.effect.getTiming().duration===300);
      function at(t){
-       for(const a of effects){a.pause();a.currentTime=t*720}
+       for(const a of effects){a.pause();a.currentTime=t*300}
        const matrix=id=>new DOMMatrix(style(id).transform);
-       return {old:+style('prior').opacity,caption:+style('caption').opacity,out:+style('outgoing').opacity,
-         seam:+style('seam').opacity,skew:matrix('shutter').c,left:matrix('bladeL').e,right:matrix('bladeR').e,
+       return {old:+style('prior').opacity,caption:+style('caption').opacity,
+         skew:matrix('shutter').c,left:matrix('bladeL').e,right:matrix('bladeR').e,
          scale:matrix('bladeR').a};
      }
      const frames=[at(.2),at(.42),at(.8)];
-     const result={frames,oldTitle:el('outgoing').firstElementChild.textContent,
-       width:style('seam').width,hue:style('shutter').getPropertyValue('--h'),
+     const result={frames,title:el('title').textContent,
+       count:effects.length,hue:style('shutter').getPropertyValue('--h'),
        duration:el('shutter').getAnimations()[0].effect.getTiming().duration};
      for(const a of effects)a.finish();
      return result;
    },action);
    const [start,middle,end]=sample.frames;
-   assert.equal(sample.duration,720);assert.equal(sample.width,'2px');
-   assert.equal(sample.oldTitle,previous);
+   assert.equal(sample.duration,300);assert.equal(sample.count,4);
+   assert.equal(sample.title,title);
    assert.ok(sample.hue&&start.skew*(action==='prev'?1:-1)>0);
-   assert.ok(start.left<0&&start.right>0&&start.old===1&&start.out>0&&start.caption===0);
-   assert.ok(middle.left===0&&middle.right===0&&middle.seam>.7&&middle.out<.001&&middle.caption<.001,JSON.stringify(sample));
+   assert.ok(start.left<0&&start.right>0&&start.old===1&&start.caption===1);
+   assert.ok(middle.left===0&&middle.right===0&&middle.caption===1,JSON.stringify(sample));
    assert.ok(end.scale>0&&end.scale<.5&&end.old===0&&end.caption===1);
    assert.deepEqual(await controls(),fixed);
    return sample.hue;
  }
- const forwardHue=await checkWipe('next','b','Đi về nhà');
- const reverseHue=await checkWipe('prev','a','Bước qua mùa cô đơn');
+ const forwardHue=await checkWipe('next','b','Bước qua mùa cô đơn');
+ const reverseHue=await checkWipe('prev','a','Đi về nhà');
  assert.notEqual(forwardHue,reverseHue);
- console.log('PASS 720 ms shutter, direction, palette, seam, caption and transport');
+ console.log('PASS 300 ms shutter, direction, palette, caption and transport');
  await click('next');await art('b');assert.deepEqual(await cover(),['sddefault.jpg',640]);assert.notEqual(a,await color());
  await click('next');await click('next');await click('prev');await art('c');await checkBackdrop();assert.deepEqual(await controls(),fixed);assert.deepEqual(await cover(),['hqdefault.jpg',480]);
  assert.equal(await p.locator('#prior').getAttribute('src'),null);

@@ -40,7 +40,7 @@ const fake=()=>{
   const calls=()=>p.evaluate(()=>window.calls);
   await click('#searchBtn');await p.fill('#query','Song');await p.press('#query','Enter');
   await p.locator('.item').nth(1).click();
-  await title('Song 1');assert.equal((await calls())[0].quality,'best');
+  await title('Song 1');assert.equal((await calls()).find(q=>q.op==='start').quality,'best');
   assert.match(await p.innerText('#artist'),/160 kbps/);
   await click('#shuffle');const q=(await storage()).queue.map(t=>t.id);
   assert.equal(new Set(q).size,4);assert.equal(q[0],'bbbbbbbbbbb');
