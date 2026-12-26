@@ -1,27 +1,28 @@
-# LingTube
+# LingTube Lite
 
-LingTube lets you watch YouTube videos and listen to music on Android 8.0 or later. Switch to another app or lock your screen to keep listening, then return to the video where you left off.
+Listen to YouTube music in the background or switch to video without losing your place. LingTube Lite runs on Android 8.0 and later, with a Vietnamese interface designed for phones and split-screen head units.
 
-**[Download the latest release](https://github.com/salatgung/LingTube/releases/latest)** · [Donate via PayPal](https://paypal.me/LinhNguyen889557)
+**[Download LingTube 0.9.4 Lite](https://github.com/salatgung/LingTube/releases/tag/v0.9.4)** · [Donate via PayPal](https://paypal.me/LinhNguyen889557)
 
-## Getting started
+## Install
 
-Open **Assets** on the release page and download the APK that matches your Android device.
+Choose one APK for the Android architecture supported by your device.
 
-| APK | Android architecture |
+| Android architecture | Download |
 | --- | --- |
-| ARM64 | 64-bit ARM (`arm64-v8a`) |
-| ARM32 | 32-bit ARM (`armeabi-v7a`) |
+| 32-bit ARM (`armeabi-v7a`) | [ARM32 · 8.73 MiB](https://github.com/salatgung/LingTube/releases/download/v0.9.4/LingTube-0.9.4-Lite-ARM32.apk) |
+| 64-bit ARM (`arm64-v8a`) | [ARM64 · 8.89 MiB](https://github.com/salatgung/LingTube/releases/download/v0.9.4/LingTube-0.9.4-Lite-ARM64.apk) |
 
-If you already use LingTube, choose the same architecture and install the update over your existing version to keep your playlists and settings.
+**Already using Lite?** Choose the same architecture and install the update over your existing Lite build. Keep the app installed to retain its data.
 
-## What’s new in 0.8.1
+**Coming from [0.8.1](https://github.com/salatgung/LingTube/releases/tag/v0.8.1)?** Lite uses a separate Android package (`vn.lingtube.lite`). Both apps can stay installed. Playlists, settings and sign-in state from the original app do not automatically transfer to Lite.
 
-- LingTube now bundles Roboto so Vietnamese letters and accents display consistently across devices.
-- In narrow split-screen windows, cover art has more room below the toolbar. The background behind the title and controls is easier to read.
-- To reduce flicker in split screen, LingTube skips transition animations and updates the cover and background together when the new image is ready.
-- During playback retries, the player keeps the last known track duration and avoids repeatedly reloading the same video.
-- Settings now shows the app version, build number, and ARM architecture.
+## What’s new in 0.9.4 Lite
+
+- After a short interruption such as a front-camera overlay, the music player can try to resume once when LingTube returns. A manual pause cancels recovery. Results depend on how the head unit reports the interruption.
+- Tap the version line in **Cài đặt** (Settings) to review recent audio events on the device.
+- Compared with 0.8.1, Lite uses Android System WebView instead of bundling GeckoView. It adds a bass and treble EQ, optional track transitions, fixed light and dark controls, and an SD/HD switch above the video.
+- Supported steering-wheel media buttons share one Android media session across music and video. Hardware mappings vary by head unit.
 
 ## Features
 
@@ -36,27 +37,23 @@ LingTube requires an internet connection. Background playback uses Media3 ExoPla
 
 If you enjoy LingTube, you can [donate via PayPal](https://paypal.me/LinhNguyen889557) to help me maintain the app and test future updates. Thank you for supporting the project!
 
-## Build from source
+## Build Lite from source
 
-Open the [android](android) directory in Android Studio. The project uses Android SDK 37.2, Gradle 9.4.1, and JDK 25 to run Gradle. It targets Java 17.
-
-After Gradle syncs the dependencies, choose **Build → Assemble Project**. If you have Gradle 9.4.1 installed, you can also run these commands from the repository root.
+Open [lite](lite) in Android Studio. Use Android SDK 37.2, Gradle 9.4.1 and JDK 25 to run Gradle. The project targets Java 17. The compiled web assets are included. After editing the web sources, run `node web/build.cjs` from `lite` with TypeScript 5.8.3 available.
 
 ```sh
-cd android
+cd lite
 gradle :mobile:assembleDebug
 ```
 
-Gradle writes both APKs to `android/mobile/build/outputs/apk/debug/`. A local build uses your machine’s debug key by default. Android requires matching signatures to update an existing installation.
+Gradle writes both APKs to `lite/mobile/build/outputs/apk/debug/`. Local builds use a local signing key. Android requires matching signatures for in-place updates.
 
-## Documentation and tests
-
-- [User guide, testing, and known limitations (Vietnamese)](android/README.md)
-- [Android source code](android/mobile/src/main)
-- [Java and UI tests](tests)
+- [Usage, tests and limitations in Vietnamese](lite/README.md)
+- [Lite source](lite/mobile/src/main) · [Web interface](lite/web) · [Java tests](lite/tests) · [Interface tests](lite/web/test.cjs)
+- [Original 0.8.1 project](android) · [Original tests](tests)
 
 ## Acknowledgments
 
-LingTube uses [GeckoView](https://mozilla.github.io/geckoview/), [AndroidX Media3](https://github.com/androidx/media), and [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor/tree/v0.27.2). The bundled Roboto font is distributed under the [SIL Open Font License 1.1](android/mobile/src/main/assets/lingtube/Roboto-OFL.txt). Each dependency is subject to its own license.
+LingTube Lite uses [AndroidX Media3](https://github.com/androidx/media), [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor/tree/v0.27.2), [Orbit’s native filtering library](https://github.com/egeeuzun/orbit/tree/v3/rust/adblock-jni), filter lists and Roboto. See the [bundled notices and license references](lite/mobile/src/main/assets/lingtube/NOTICE.txt). The notice header in build 17 still says 0.9.3. The Android package version is 0.9.4.
 
 LingTube is an independent project and is not affiliated with YouTube, Google, or Team NewPipe.

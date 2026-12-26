@@ -1,0 +1,16 @@
+/* Keep the original element and its buffering, audio and event handlers. */
+html[data-lt-stage] body,html[data-lt-stage] body *{visibility:hidden!important}
+html[data-lt-stage] [data-lt-parent]{
+  transform:none!important;translate:none!important;filter:none!important;perspective:none!important;
+  clip-path:none!important;clip:auto!important;contain:none!important;will-change:auto!important;
+  overflow:visible!important;opacity:1!important;content-visibility:visible!important
+}
+html[data-lt-stage] body video[data-lt-film]{
+  visibility:visible!important;display:block!important;position:fixed!important;
+  inset:auto!important;top:var(--lt-y)!important;left:var(--lt-x)!important;
+  width:var(--lt-w)!important;height:var(--lt-h)!important;
+  max-width:none!important;max-height:none!important;min-width:0!important;min-height:0!important;
+  pointer-events:none!important;object-fit:contain!important;object-position:center!important;
+  transform:none!important;opacity:1!important;background:black!important;
+  margin:0!important;padding:0!important;z-index:2147483645!important
+}

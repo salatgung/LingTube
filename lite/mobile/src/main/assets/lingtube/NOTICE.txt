@@ -1,0 +1,12 @@
+LingTube 0.9.3 Lite — Android test build
+Native filtering library libadblock_jni.so, unmodified Orbit v3 (MPL-2.0)
+https://github.com/egeeuzun/orbit/tree/v3/rust/adblock-jni
+https://github.com/egeeuzun/orbit/archive/refs/tags/v3.zip
+Includes Brave adblock-rust. See MPL2.txt.
+Filter data (unmodified, GPLv3, see GPL-3.0.txt)
+uBlock Origin contributors — https://github.com/uBlockOrigin/uAssets/tree/master/filters
+EasyList contributors — https://easylist.to/pages/licence.html
+https://github.com/uBlockOrigin/uAssetsCDN/tree/main/thirdparties
+Roboto — SIL OFL 1.1, Roboto-OFL.txt.
+NewPipeExtractor v0.27.2 — https://github.com/TeamNewPipe/NewPipeExtractor/tree/v0.27.2
+Media3 / AndroidX — Apache 2.0 https://github.com/androidx/media
